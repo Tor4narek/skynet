@@ -1,0 +1,53 @@
+{
+  "meta": {
+    "is_mock": true,
+    "description": "Учебные данные, не подтверждают реальные условия SkyNet."
+  },
+  "currency": "RUB",
+  "tariffs": [
+    {
+      "id": "demo-100",
+      "name": "Демо 100",
+      "speed_mbps": 100,
+      "period_days": 120,
+      "price_period_rub": 1300,
+      "price_after_period_rub": 2400,
+      "after_period_days": 90,
+      "connection_price_rub": 0,
+      "promo": true
+    },
+    {
+      "id": "demo-400",
+      "name": "Демо 400",
+      "speed_mbps": 400,
+      "period_days": 120,
+      "price_period_rub": 2300,
+      "price_after_period_rub": 2850,
+      "after_period_days": 90,
+      "connection_price_rub": 0,
+      "promo": true
+    },
+    {
+      "id": "demo-1000",
+      "name": "Демо 1000",
+      "speed_mbps": 1000,
+      "period_days": 30,
+      "price_period_rub": 1000,
+      "price_after_period_rub": null,
+      "after_period_days": null,
+      "connection_price_rub": 0,
+      "promo": false
+    },
+    {
+      "id": "demo-base-100",
+      "name": "Демо базовый 100",
+      "speed_mbps": 100,
+      "period_days": 30,
+      "price_period_rub": 850,
+      "price_after_period_rub": null,
+      "after_period_days": null,
+      "connection_price_rub": 250,
+      "promo": false
+    }
+  ]
+}

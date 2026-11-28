@@ -1,0 +1,35 @@
+{
+  "meta": {
+    "is_mock": true,
+    "description": "Учебные данные, не подтверждают реальные условия SkyNet."
+  },
+  "addresses": [
+    {
+      "id": "mock-home-1",
+      "address": "Санкт-Петербург, Учебная улица, 10",
+      "availability": "available",
+      "tariff_ids": [
+        "demo-100",
+        "demo-400",
+        "demo-1000"
+      ]
+    },
+    {
+      "id": "mock-home-2",
+      "address": "Санкт-Петербург, Учебная улица, 12",
+      "availability": "available",
+      "tariff_ids": [
+        "demo-base-100"
+      ]
+    },
+    {
+      "id": "mock-home-3",
+      "address": "Санкт-Петербург, Учебная улица, 14",
+      "availability": "available",
+      "tariff_ids": [
+        "demo-100",
+        "demo-400"
+      ]
+    }
+  ]
+}

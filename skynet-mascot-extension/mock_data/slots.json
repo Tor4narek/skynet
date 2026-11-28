@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "is_mock": true,
+    "description": "Учебные данные, не подтверждают реальные условия SkyNet."
+  },
+  "slots": [
+    {
+      "id": "mock-slot-1",
+      "label": "Завтра, 10:00–12:00",
+      "bookable": false
+    },
+    {
+      "id": "mock-slot-2",
+      "label": "Завтра, 14:00–16:00",
+      "bookable": false
+    }
+  ]
+}

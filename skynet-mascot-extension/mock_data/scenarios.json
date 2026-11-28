@@ -1,0 +1,51 @@
+{
+  "meta": {
+    "is_mock": true,
+    "description": "Учебные данные, не подтверждают реальные условия SkyNet."
+  },
+  "scenarios": [
+    {
+      "id": "student-promo-unavailable",
+      "description": "Один пользователь, сериалы; акция по адресу недоступна",
+      "home_id": "mock-home-2",
+      "devices_count": 2,
+      "usage": [
+        "video",
+        "web"
+      ],
+      "wanted_tariff_id": "demo-100",
+      "expected_available_tariff_ids": [
+        "demo-base-100"
+      ]
+    },
+    {
+      "id": "family-old-router",
+      "description": "Семья, гигабитный тариф, роутер с портом 100 Мбит/с",
+      "home_id": "mock-home-1",
+      "devices_count": 8,
+      "usage": [
+        "video_calls",
+        "streaming",
+        "large_downloads"
+      ],
+      "wanted_tariff_id": "demo-1000",
+      "router_id": "mock-router-100",
+      "expected_wired_status": "limited"
+    },
+    {
+      "id": "unknown-address",
+      "description": "Адрес отсутствует в учебной базе",
+      "address": "Санкт-Петербург, Вымышленная улица, 999",
+      "home_id": null,
+      "expected_address_status": "not_found",
+      "recommendation_status": "preliminary"
+    },
+    {
+      "id": "router-unknown",
+      "description": "Недостаточно характеристик роутера",
+      "home_id": "mock-home-3",
+      "router_id": "mock-router-unknown",
+      "expected_wired_status": "unknown"
+    }
+  ]
+}

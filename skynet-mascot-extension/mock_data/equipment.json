@@ -1,0 +1,38 @@
+{
+  "meta": {
+    "is_mock": true,
+    "description": "Учебные данные, не подтверждают реальные условия SkyNet."
+  },
+  "equipment": [
+    {
+      "id": "mock-router-100",
+      "model": "Demo Router 100",
+      "kind": "router",
+      "wan_mbps": 100,
+      "lan_mbps": 100,
+      "wifi_standard": "Wi-Fi 4",
+      "price_rub": null,
+      "availability": "client_device_example"
+    },
+    {
+      "id": "mock-router-1000",
+      "model": "Demo Router 1000",
+      "kind": "router",
+      "wan_mbps": 1000,
+      "lan_mbps": 1000,
+      "wifi_standard": "Wi-Fi 6",
+      "price_rub": 3500,
+      "availability": "demo_catalog"
+    },
+    {
+      "id": "mock-router-unknown",
+      "model": "Demo Router Unknown",
+      "kind": "router",
+      "wan_mbps": null,
+      "lan_mbps": null,
+      "wifi_standard": null,
+      "price_rub": null,
+      "availability": "client_device_example"
+    }
+  ]
+}
