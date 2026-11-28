@@ -6,6 +6,11 @@
   const q = s => root.querySelector(s), widget=q('.widget'), hint=q('.hint'), voice=q('.voice'), input=q('.input input'), messages=q('.messages'), character=q('.character img'), body=q('.body');
   root.querySelectorAll('img').forEach(img => { const name=img.getAttribute('src').split('/').pop(); img.src=chrome.runtime.getURL('frames/'+name); });
   body.insertBefore(voice,body.querySelector('.msg'));
+  // Изолированная демо-форма: не вызывает API SkyNet и не создаёт реальных заявок.
+  const workflowStyle=document.createElement('style');workflowStyle.textContent='.widget.open .panel{display:none!important}.workflow-shell{display:none;position:absolute;right:0;bottom:100px;width:380px;max-width:100%;height:min(660px,calc(100vh - 120px));background:#fff;border:1px solid #e0e7e0;border-radius:22px;box-shadow:0 14px 48px #132c1e30;overflow:hidden}.widget.open .workflow-shell{display:block}.workflow-shell iframe{width:100%;height:100%;border:0}.workflow-close{position:absolute;right:10px;top:10px;z-index:2;border:0;background:#f2f5f2;border-radius:50%;width:32px;height:32px;font-size:21px;cursor:pointer}';root.appendChild(workflowStyle);
+  const shell=document.createElement('div');shell.className='workflow-shell';shell.innerHTML='<iframe title="Демонстрация помощника SkyNet"></iframe><button class="workflow-close" aria-label="Закрыть чат">×</button>';widget.appendChild(shell);
+  const workflow=shell.querySelector('iframe');workflow.src=chrome.runtime.getURL('workflow-prototype.html?embed=1');shell.querySelector('.workflow-close').onclick=()=>widget.classList.remove('open');
+
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   let frame=0,state='idle', dismissed=sessionStorage.getItem('skynetMascotDismissed')==='1';
   const frames={idle:[1,1,1,1,1,2,3,1,1,1,1],greeting:[1,2,3,2]};
@@ -18,7 +23,7 @@
   q('.open-chat').onclick=openChat;
   q('.hint-close').onclick=()=>{hint.classList.add('hidden');dismissed=true;sessionStorage.setItem('skynetMascotDismissed','1')};
   q('.close-chat').onclick=()=>widget.classList.remove('open');
-  function openVoice(){openChat();voice.classList.add('active');voice.scrollIntoView({block:'nearest'})}
+  function openVoice(){openChat();workflow.contentWindow.postMessage('skynet-demo-voice','*')}
   q('.voice-quick').onclick=openVoice;q('.mic').onclick=()=>{voice.classList.add('active');voice.scrollIntoView({block:'nearest'})};
   q('.voice-back').onclick=()=>voice.classList.remove('active');
   q('.voice-start').onclick=()=>{q('.voice-status').textContent='В демо микрофон пока не подключён'};
