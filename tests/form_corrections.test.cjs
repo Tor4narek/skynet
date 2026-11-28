@@ -20,3 +20,8 @@ test('late response does not replace a field edited after the request', () => {
   assert.equal(fields['#order-phone'].value, 'ручная правка');
   assert.equal(fields['#order-address'].value, 'ул. Другая 4');
 });
+test('equivalent address and phone do not reset an already selected house',()=>{
+ const {ctx,fields}=setup();fields['#order-address'].value='Димитрова улица 37';fields['#order-phone'].value='+7 (981) 809-41-12';ctx.capturedAddress='улица Димитрова, дом 37';ctx.capturedPhone='89818094112';
+ let events=0;fields['#order-address'].dispatchEvent=()=>events++;fields['#order-phone'].dispatchEvent=()=>events++;
+ ctx.applyCapturedData({phone:0,address:0});assert.equal(events,0);
+});

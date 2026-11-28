@@ -30,8 +30,8 @@ test('successful SMS verification does not create an unconfirmed order',async()=
 });
 function fullFlow({sms=true}={}) {
  const {context,elements}=environment(); const requests=[];
- elements['.send-code']={onclick:null}; elements['.order-result']={hidden:true,textContent:''};
- context.test={hidden:false};context.message=()=>{};context.input={value:''};context.suggestions={hidden:true};
+ elements['.send-code']={onclick:null};elements['.code-area'].hidden=true;context.showSmsPrompt=()=>{elements['.code-area'].hidden=false}; elements['.order-result']={hidden:true,textContent:''};
+ context.sessionCall=async()=>({claimed:true});context.savePatch=()=>{};context.test={hidden:false};context.message=()=>{};context.input={value:''};context.suggestions={hidden:true};
  context.orderStatus='not_created';context.orderInFlight=false;context.tariffStatus='not_requested';context.announcedConsent='42:9991234567';context.orderConsent=null;context.verifiedPhone=null;context.selectedPhone=null;context.result=elements['.order-result'];context.windowTariffs=()=>{};
  context.api=async(path,method,payload)=>{requests.push({path,method,payload});
    if(path.endsWith('/status'))return {data:{status:sms?'new':'verified'}};
@@ -65,4 +65,20 @@ test('incorrect SMS never submits the order',async()=>{
  context.api=async(path)=>path.endsWith('/verify')?{data:{result:'invalid'}}:null;
  elements['#order-code'].value='123456';await elements['.verify-code'].onclick();
  assert.equal(requests.filter(r=>r.path==='/orders').length,0);
+});
+test('bare подтверждаю accepts only the currently displayed order summary',async()=>{
+ const {context,requests}=fullFlow();await context.handleOrderMessage('подтверждаю');
+ assert.equal(requests.some(r=>r.path.endsWith('/status')),true);
+});
+test('bare подтверждаю does not accept an outdated summary',async()=>{
+ const {context,requests}=fullFlow();context.announcedConsent='42:9990000000';await context.handleOrderMessage('подтверждаю');
+ assert.equal(requests.length,0);
+});
+test('bare confirmation and spoken SMS create exactly one order',async()=>{
+ const {context,requests}=fullFlow();const start=source.indexOf('  function parseSmsCode('),end=source.indexOf('  async function handleOrderMessage(',start);vm.runInContext(source.slice(start,end),context);
+ await context.handleOrderMessage('подтверждаю');
+ assert.equal(context.selectedPhone,'9991234567');assert.equal(requests.some(r=>r.path.endsWith('/verify')&&!r.payload?.code),true);
+ await context.handleOrderMessage('код один два три четыре пять шесть');
+ assert.equal(requests.filter(r=>r.path.endsWith('/verify')&&r.payload?.code==='123456').length,1);
+ assert.equal(requests.filter(r=>r.path==='/orders').length,1);
 });
