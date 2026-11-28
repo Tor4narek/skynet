@@ -54,3 +54,6 @@
 .icon .material-icons{font-size:20px}
 .design-debug__toggle .material-icons,.demo-workflow-close .material-icons{font-size:inherit}
 .designer-toggle .material-icons{font-size:16px;vertical-align:-3px}
+
+/* SVG-иконки Material Icons: не зависят от загрузки шрифта на стороннем сайте. */
+svg.material-icons{display:inline-block;width:1em;height:1em;fill:currentColor;line-height:1;flex:none}
