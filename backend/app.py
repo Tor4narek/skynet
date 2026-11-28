@@ -26,12 +26,13 @@ MAX_AUDIO_BYTES = 65536
 
 class ActionFilter:
     """Strip control markers from streamed text, including split markers."""
-    markers = ('[[OPEN_ADDRESS_FORM]]', '[[FORM_DATA:')
+    markers = ('[[OPEN_ADDRESS_FORM]]', '[[FORM_DATA:', '[[TARIFF_ID:')
 
     def __init__(self):
         self.buffer = ''
         self.open_form = False
         self.form_data = None
+        self.tariff_id = None
 
     def feed(self, text, final=False):
         self.buffer += text
@@ -54,6 +55,16 @@ class ActionFilter:
                                           if k in ('address', 'phone') and isinstance(v, str) and v.strip()}
                 except (ValueError, TypeError):
                     pass
+                self.buffer = self.buffer[end + 2:]
+            elif self.buffer.startswith(self.markers[2]):
+                end = self.buffer.find(']]', len(self.markers[2]))
+                if end < 0:
+                    if final or len(self.buffer) > 200:
+                        self.buffer = ''
+                    break
+                value = self.buffer[len(self.markers[2]):end].strip()
+                if re.fullmatch(r'[A-Za-z0-9_-]{1,80}', value):
+                    self.tariff_id = value
                 self.buffer = self.buffer[end + 2:]
             elif not final and any(marker.startswith(self.buffer) for marker in self.markers):
                 break
@@ -230,6 +241,8 @@ async def conversation(ws: WebSocket):
             await send('assistant.text.final', request_id=request_id, text=complete)
             if action_filter.open_form and not tariffs:
                 await send('ui.action', action='open_address_form', request_id=request_id)
+            if action_filter.tariff_id and any(isinstance(t, dict) and str(t.get('id')) == action_filter.tariff_id for t in tariffs):
+                await send('ui.action', action='recommend_tariff', tariff_id=action_filter.tariff_id, request_id=request_id)
             if action_filter.form_data:
                 await send('ui.action', action='form_data', fields=action_filter.form_data, request_id=request_id)
             if speech_task:
@@ -252,6 +265,15 @@ async def conversation(ws: WebSocket):
             msg = str(exc) if isinstance(exc, (ValueError, RuntimeError)) else 'Не удалось получить ответ AI Studio. Проверьте настройки сервера.'
             await send('error', message=msg, request_id=request_id)
             await send('state.changed', state='error', request_id=request_id)
+
+    async def speak_status(text, request_id):
+        try:
+            queue = asyncio.Queue()
+            await queue.put(text)
+            await queue.put(None)
+            await speak(queue, request_id)
+        except (grpc.aio.AioRpcError, RuntimeError):
+            await send('error', message='Не удалось озвучить сообщение.', request_id=request_id)
 
     try:
         await send('session.ready')
@@ -285,6 +307,11 @@ async def conversation(ws: WebSocket):
             elif event == 'audio.end':
                 await stop_stt()
                 await send('audio.input.ended')
+            elif event == 'speech.say':
+                text = data.get('text', '')
+                if isinstance(text, str) and text.strip() and len(text) <= 500:
+                    if not response_task or response_task.done():
+                        response_task = asyncio.create_task(speak_status(text.strip(), str(data.get('request_id', ''))[:100]))
             elif event == 'text.message':
                 if response_task and not response_task.done():
                     await send('error', message='Дождитесь текущего ответа или остановите его.')
