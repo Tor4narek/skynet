@@ -1,70 +1,181 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Маскот SkyNet — анимация</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, sans-serif; color: #17231b; background: #f2f6f1; }
-    iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: white; }
-    main { position: fixed; left: 12px; bottom: 12px; z-index: 6; max-width: min(460px, calc(100vw - 150px)); padding: 12px; border-radius: 14px; background: #fff; box-shadow: 0 4px 24px #0002; }
-    .tag { color: #278b46; font-weight: 700; }
-    h1 { font-size: 1rem; margin: 0 0 8px; }
-    p { margin: 8px 0 0; font-size: .8rem; line-height: 1.4; }
-    .controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-    button { border: 1px solid #b7ceba; border-radius: 999px; padding: 6px 9px; background: white; color: #173d22; cursor: pointer; font: inherit; font-size: .75rem; }
-    button[aria-pressed="true"] { color: white; background: #258446; border-color: #258446; }
-    button:focus-visible { outline: 3px solid #489e61; outline-offset: 3px; }
-    .mascot { position: fixed; right: 18px; bottom: 10px; width: clamp(110px, 12vw, 150px); aspect-ratio: 1; pointer-events: none; z-index: 5; }
-    .mascot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
-    .mascot[data-state="idle"][data-blink="true"]::after { content: ''; position: absolute; left: 58.3%; top: 39.0%; width: 4.6%; height: 4.6%; background: #343438; border-radius: 50%; }
-  </style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Маскот SkyNet — анимация</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: system-ui, sans-serif;
+            color: #17231b;
+            background: #f2f6f1;
+        }
+
+        iframe {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            border: 0;
+            background: white;
+        }
+
+        main {
+            position: fixed;
+            left: 12px;
+            bottom: 12px;
+            z-index: 6;
+            max-width: min(460px, calc(100vw - 150px));
+            padding: 12px;
+            border-radius: 14px;
+            background: #fff;
+            box-shadow: 0 4px 24px #0002;
+        }
+
+        .tag {
+            color: #278b46;
+            font-weight: 700;
+        }
+
+        h1 {
+            font-size: 1rem;
+            margin: 0 0 8px;
+        }
+
+        p {
+            margin: 8px 0 0;
+            font-size: .8rem;
+            line-height: 1.4;
+        }
+
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 8px;
+        }
+
+        button {
+            border: 1px solid #b7ceba;
+            border-radius: 999px;
+            padding: 6px 9px;
+            background: white;
+            color: #173d22;
+            cursor: pointer;
+            font: inherit;
+            font-size: .75rem;
+        }
+
+        button[aria-pressed="true"] {
+            color: white;
+            background: #258446;
+            border-color: #258446;
+        }
+
+        button:focus-visible {
+            outline: 3px solid #489e61;
+            outline-offset: 3px;
+        }
+
+        .mascot {
+            position: fixed;
+            right: 18px;
+            bottom: 10px;
+            width: clamp(110px, 12vw, 150px);
+            aspect-ratio: 1;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        .mascot img {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            image-rendering: pixelated;
+        }
+
+        .mascot[data-state="idle"][data-blink="true"]::after {
+            content: '';
+            position: absolute;
+            left: 58.3%;
+            top: 39.0%;
+            width: 4.6%;
+            height: 4.6%;
+            background: #343438;
+            border-radius: 50%;
+        }
+    </style>
 </head>
 <body>
-  <iframe src="https://skynet.ru/" title="Сайт SkyNet" loading="eager"></iframe>
-  <main>
+<iframe src="https://skynet.ru/" title="Сайт SkyNet" loading="eager"></iframe>
+<main>
     <h1>Демо состояний маскота</h1>
     <div class="controls" aria-label="Состояния маскота">
-      <button type="button" data-state="idle" aria-pressed="true">Ожидание</button>
-      <button type="button" data-state="greeting" aria-pressed="false">Приветствие</button>
-      <button type="button" data-state="listening" aria-pressed="false">Слушает</button>
-      <button type="button" data-state="speaking" aria-pressed="false">Говорит</button>
-      <button type="button" data-state="thinking" aria-pressed="false">Думает</button>
-      <button type="button" data-state="presenting" aria-pressed="false">Показывает результат</button>
-      <button type="button" data-state="question" aria-pressed="false">Уточняет</button>
-      <button type="button" data-state="error" aria-pressed="false">Ошибка</button>
+        <button type="button" data-state="idle" aria-pressed="true">Ожидание</button>
+        <button type="button" data-state="greeting" aria-pressed="false">Приветствие</button>
+        <button type="button" data-state="listening" aria-pressed="false">Слушает</button>
+        <button type="button" data-state="speaking" aria-pressed="false">Говорит</button>
+        <button type="button" data-state="thinking" aria-pressed="false">Думает</button>
+        <button type="button" data-state="presenting" aria-pressed="false">Показывает результат</button>
+        <button type="button" data-state="question" aria-pressed="false">Уточняет</button>
+        <button type="button" data-state="error" aria-pressed="false">Ошибка</button>
     </div>
     <p id="status" aria-live="polite">Состояние: ожидание</p>
-  </main>
-  <div class="mascot" data-state="idle" role="img" aria-label="Маскот SkyNet — дружелюбный пиксельный киборг">
+</main>
+<div class="mascot" data-state="idle" role="img" aria-label="Маскот SkyNet — дружелюбный пиксельный киборг">
     <img id="mascot-image" src="mascot_states/frames/idle_3.png" alt="">
-  </div>
-  <script>
+</div>
+<script>
     const images = ['idle', 'greeting', 'listening', 'speaking', 'thinking', 'presenting', 'question', 'error'];
     const mascot = document.querySelector('.mascot');
     const image = document.querySelector('#mascot-image');
     const buttons = document.querySelectorAll('[data-state][aria-pressed]');
-    images.forEach(name => (name === 'idle' ? [1, 2, 3, 4] : [1, 2, 3]).forEach(frame => { const preload = new Image(); preload.src = `mascot_states/frames/${name}_${frame}.png`; }));
+    images.forEach(name => (name === 'idle' ? [1, 2, 3, 4] : [1, 2, 3]).forEach(frame => {
+        const preload = new Image();
+        preload.src = `mascot_states/frames/${name}_${frame}.png`;
+    }));
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     let frameIndex = 0;
-    const sequences = { idle: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 1, 1, 1, 1], greeting: [1, 2, 3, 2], listening: [1, 2, 3], speaking: [1, 2, 3, 2], thinking: [1, 2, 3, 2], presenting: [1, 2, 3, 2], question: [1, 2, 3, 2], error: [1, 2, 3, 2] };
+    const sequences = {
+        idle: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 1, 1, 1, 1],
+        greeting: [1, 2, 3, 2],
+        listening: [1, 2, 3],
+        speaking: [1, 2, 3, 2],
+        thinking: [1, 2, 3, 2],
+        presenting: [1, 2, 3, 2],
+        question: [1, 2, 3, 2],
+        error: [1, 2, 3, 2]
+    };
+
     function renderFrame() {
-      const state = mascot.dataset.state;
-      const sequence = sequences[state];
-      const frame = reducedMotion.matches ? sequence[0] : sequence[frameIndex % sequence.length];
-      mascot.dataset.frame = frame;
-      mascot.dataset.blink = String(!reducedMotion.matches && state === 'idle' && frame === 1 && frameIndex % 16 === 4);
-      image.src = `mascot_states/frames/${state}_${frame}.png`;
+        const state = mascot.dataset.state;
+        const sequence = sequences[state];
+        const frame = reducedMotion.matches ? sequence[0] : sequence[frameIndex % sequence.length];
+        mascot.dataset.frame = frame;
+        mascot.dataset.blink = String(!reducedMotion.matches && state === 'idle' && frame === 1 && frameIndex % 16 === 4);
+        image.src = `mascot_states/frames/${state}_${frame}.png`;
     }
-    setInterval(() => { if (!reducedMotion.matches) { frameIndex++; renderFrame(); } }, 320);
+
+    setInterval(() => {
+        if (!reducedMotion.matches) {
+            frameIndex++;
+            renderFrame();
+        }
+    }, 320);
     buttons.forEach(button => button.addEventListener('click', () => {
-      mascot.dataset.state = button.dataset.state;
-      frameIndex = 0;
-      renderFrame();
-      buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-      document.querySelector('#status').textContent = `Состояние: ${button.textContent.toLowerCase()}`;
+        mascot.dataset.state = button.dataset.state;
+        frameIndex = 0;
+        renderFrame();
+        buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+        document.querySelector('#status').textContent = `Состояние: ${button.textContent.toLowerCase()}`;
     }));
-  </script>
+</script>
 </body>
 </html>
