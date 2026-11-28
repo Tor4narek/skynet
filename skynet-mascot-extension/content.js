@@ -25,6 +25,7 @@
   q('.voice-back').onclick=()=>voice.classList.remove('active');
   // История и данные тарифа живут только в этой вкладке.
   const history=[]; let tariffs=[], socket=null, ready=null, responseNode=null, busy=false, tariffRecommendationPending=false, lastUserText='', capturedAddress='', capturedPhone='', orderStatus='not_created', tariffStatus='not_requested', autoAddress='', autoPhone='';
+  const fieldVersions={phone:0,address:0}; let pendingFormRequest=null;
   let recording=null, recognized=[], partial='', playback=null, awaitingSpeech=false, startingMic=false, voiceMode=false, nextAudioTime=0, audioQueue=Promise.resolve(), audioTimer=null, audioSources=[];
   const exitVoice=document.createElement('button');exitVoice.type='button';exitVoice.className='back';exitVoice.textContent='Завершить разговор';exitVoice.hidden=true;q('.voice-controls').appendChild(exitVoice);
   exitVoice.onclick=()=>{voiceMode=false;exitVoice.hidden=true;clearTimeout(audioTimer);for(const source of audioSources){try{source.stop()}catch{}}audioSources=[];if(recording)stopRecording(true);transmit({type:'response.cancel'});q('.voice-status').textContent='Разговор завершён';};
@@ -45,10 +46,18 @@
   }
   function transmit(data){if(socket && socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify(data))}
   function handleEvent(e){
-    if(e.type==='state.changed'){if(e.state!=='idle'||!playback||nextAudioTime<=playback.currentTime)setState(e.state);if(e.state==='idle'||e.state==='error'){busy=false;if(e.state==='idle' && tariffRecommendationPending){tariffRecommendationPending=false;setTimeout(()=>send('Подбери мне тариф из полученного списка с учётом моих потребностей.'),200)}}}
+    if(e.type==='state.changed'){if(e.state!=='idle'||!playback||nextAudioTime<=playback.currentTime)setState(e.state);if(e.state==='idle'||e.state==='error'){busy=false;if(e.state==='idle' && tariffRecommendationPending){tariffRecommendationPending=false;setTimeout(()=>send('Подбери мне тариф из полученного списка с учётом моих потребностей.',voiceMode),200)}}}
     if(e.type==='ui.action' && e.action==='open_address_form'){showAddressForm();}
-    if(e.type==='transcript.partial'){if(recording && e.text.trim()){recording.heardSpeech=true;recording.lastSpeech=performance.now()}partial=e.text;prefillFromMessage(e.text);q('.voice-status').textContent='Слышу: '+e.text}
-    if(e.type==='transcript.final'){if(recording && e.text.trim()){recording.heardSpeech=true;recording.lastSpeech=performance.now()}recognized.push(e.text);prefillFromMessage(e.text);partial='';q('.voice-status').textContent='Слышу: '+recognized.join(' ')}
+    if(e.type==='ui.action' && e.action==='form_data' && e.fields && pendingFormRequest?.id===e.request_id){
+      const versions={};
+      if(typeof e.fields.address==='string' && e.fields.address.trim()){capturedAddress=e.fields.address.trim().slice(0,200);versions.address=pendingFormRequest.address}
+      if(typeof e.fields.phone==='string' && e.fields.phone.trim()){const raw=e.fields.phone.trim().slice(0,200);capturedPhone=formatPhone(raw)||raw;versions.phone=pendingFormRequest.phone}
+      if(test.hidden){test.hidden=false;test.scrollIntoView({block:'nearest',behavior:'smooth'})}
+      applyCapturedData(versions);
+      if(Object.hasOwn(versions,'phone') && versions.phone===fieldVersions.phone && !phoneDigits())status.textContent='Не удалось распознать полный номер. Уточните его или введите в формате +7 (___) ___-__-__.';
+    }
+    if(e.type==='transcript.partial'){if(recording && e.text.trim()){recording.heardSpeech=true;recording.lastSpeech=performance.now()}partial=e.text;prefillFromMessage((recognized.join(' ')+' '+e.text).trim());q('.voice-status').textContent='Слышу: '+e.text}
+    if(e.type==='transcript.final'){if(recording && e.text.trim()){recording.heardSpeech=true;recording.lastSpeech=performance.now()}recognized.push(e.text);prefillFromMessage(recognized.join(' '));partial='';q('.voice-status').textContent='Слышу: '+recognized.join(' ')}
     if(e.type==='audio.input.ended'){awaitingSpeech=false;if(!voiceMode)return;const text=(recognized.join(' ')||partial).trim();recognized=[];partial='';q('.voice-status').textContent='';if(text)send(text,true);else{voiceMode=false;exitVoice.hidden=true;message('Не удалось разобрать речь. Попробуйте ещё раз.');}}
     if(e.type==='assistant.text.delta'){if(!responseNode)responseNode=message('');responseNode.textContent+=e.text;responseNode.scrollIntoView({block:'nearest'})}
     if(e.type==='assistant.text.final'){if(!responseNode)responseNode=message('');responseNode.textContent=e.text;history.push({role:'assistant',content:e.text});responseNode=null}
@@ -57,7 +66,9 @@
     if(e.type==='audio.end')audioQueue=audioQueue.then(()=>{const delay=playback?Math.max(0,(nextAudioTime-playback.currentTime)*1000):0;audioTimer=setTimeout(()=>{if(voiceMode){busy=false;q('.voice-start').click()}},delay+150)});
     if(e.type==='error'){voiceMode=false;exitVoice.hidden=true;awaitingSpeech=false;busy=false;responseNode=null;q('.voice-status').textContent=e.message;message(e.message);if(recording)stopRecording(false)}
   }
-  async function send(text,voiceAnswer=false){text=text.trim();if(!text||busy)return;lastUserText=text;prefillFromMessage(text);message(text,true);input.value='';busy=true;try{await connect();transmit({type:'text.message',request_id:crypto.randomUUID(),text,history:history.slice(-40),tariffs,workflow:{form_open:!test.hidden,address_selected:!!houseSelect.value,phone_verified:!!verifiedPhone&&verifiedPhone===phoneDigits(),order_status:orderStatus,tariff_status:tariffStatus},voice:voiceAnswer});history.push({role:'user',content:text})}catch(e){busy=false;message(e.message)}}
+  async function send(text,voiceAnswer=false){text=text.trim();if(!text||busy)return;
+    if(await handleOrderMessage(text)){if(voiceAnswer && voiceMode && orderStatus!=='created'){const utterance=new SpeechSynthesisUtterance(status.textContent);utterance.lang='ru-RU';utterance.onend=()=>{if(voiceMode&&!busy&&!recording&&!awaitingSpeech)q('.voice-start').click()};speechSynthesis.speak(utterance)}return;}
+    lastUserText=text;prefillFromMessage(text);message(text,true);input.value='';busy=true;try{await connect();const requestId=crypto.randomUUID();pendingFormRequest={id:requestId,...fieldVersions};transmit({type:'text.message',request_id:requestId,text,history:history.slice(-40),tariffs,workflow:{form_open:!test.hidden,address_selected:!!houseSelect.value,phone_verified:!!verifiedPhone&&verifiedPhone===phoneDigits(),order_status:orderStatus,tariff_status:tariffStatus,form_address:tq('#order-address').value.slice(0,200),form_phone:tq('#order-phone').value.slice(0,40)},voice:voiceAnswer});history.push({role:'user',content:text})}catch(e){busy=false;message(e.message)}}
   q('form').onsubmit=e=>{e.preventDefault();send(input.value)};
   async function playAudioChunk(encoded,rate){try{if(!playback)playback=new AudioContext();await playback.resume();const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));if(!bytes.length)return;const view=new DataView(bytes.buffer);const buffer=playback.createBuffer(1,Math.floor(bytes.length/2),rate);const out=buffer.getChannelData(0);for(let i=0;i<out.length;i++)out[i]=view.getInt16(i*2,true)/32768;const source=playback.createBufferSource();source.buffer=buffer;source.connect(playback.destination);const start=Math.max(playback.currentTime+.03,nextAudioTime);source.start(start);nextAudioTime=start+buffer.duration;audioSources.push(source);source.onended=()=>{audioSources=audioSources.filter(x=>x!==source)}}catch(e){voiceMode=false;exitVoice.hidden=true;q('.voice-status').textContent='Не удалось воспроизвести звук.'}}
   function stopRecording(sendEnd=true){if(!recording)return;recording.node.disconnect();recording.source.disconnect();recording.stream.getTracks().forEach(t=>t.stop());recording.context.close();recording=null;q('.voice-start').textContent='🎙 Говорить';if(sendEnd){awaitingSpeech=true;q('.voice-status').textContent='Распознаю…';transmit({type:'audio.end'})}else q('.voice-status').textContent='';}
@@ -67,7 +78,7 @@
     }catch(e){voiceMode=false;exitVoice.hidden=true;q('.voice-status').textContent=e.name==='NotAllowedError'?'Разрешите доступ к микрофону в браузере.':'Не удалось включить микрофон или подключиться к серверу.';stopRecording(false)}finally{startingMic=false}
   };
 
-  function windowTariffs(records){tariffs=records;if(!records.length){tariffStatus='empty';message('SkyNet вернул пустой список тарифов. Уточните доступность у оператора.');return}tariffStatus='received';message('Тарифы по адресу получены. Помогу выбрать подходящий вариант.');if(busy)tariffRecommendationPending=true;else send('Подбери мне тариф из полученного списка с учётом моих потребностей.');}
+  function windowTariffs(records){tariffs=records;if(!records.length){tariffStatus='empty';message('SkyNet вернул пустой список тарифов. Уточните доступность у оператора.');return}tariffStatus='received';message('Тарифы по адресу получены. Помогу выбрать подходящий вариант.');if(busy)tariffRecommendationPending=true;else send('Подбери мне тариф из полученного списка с учётом моих потребностей.',voiceMode);}
 
   // Реальная заявка создаётся только после проверки телефона и отдельного нажатия.
   const test = document.createElement('section');
@@ -77,29 +88,71 @@
   </style><div class="test-order"><h3>Проверка заявки SkyNet</h3><p class="warning">Форма отправляет данные в SkyNet и может создать реальную заявку и привести к звонку. Используйте свой номер и адрес.</p><label for="order-address">Улица и дом</label><input id="order-address" autocomplete="off" placeholder="Например, Репищева 20" aria-autocomplete="list" aria-controls="address-suggestions" aria-expanded="false"><div id="address-suggestions" class="address-suggestions" role="listbox" hidden></div><select id="order-house" hidden aria-label="Выбранный дом"><option value="">Адрес не выбран</option></select><label for="order-phone">Ваш телефон</label><input id="order-phone" type="tel" autocomplete="tel" placeholder="+7 999 123-45-67"><button type="button" class="send-code" hidden>Подтвердить телефон</button><div class="code-area" hidden><label for="order-code">Код из SMS</label><input id="order-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button type="button" class="verify-code">Проверить код</button></div><p class="order-status" role="status">Введите адрес и выберите дом.</p><button type="button" class="create-order" hidden disabled>Создать реальную заявку</button><pre class="order-result" hidden></pre><p><a href="https://skynet.ru/order/" target="_blank" rel="noopener noreferrer">Официальная форма SkyNet</a></p></div>`;
   test.hidden=true; body.appendChild(test);
   const tq=x=>test.querySelector(x), result=tq('.order-result'), status=tq('.order-status');
-  let addressCache=null, selectedPhone=null, verifiedPhone=null, orderInFlight=false;
+  let addressCache=null, selectedPhone=null, verifiedPhone=null, orderInFlight=false, orderConsent=null, announcedConsent='';
   function showAddressForm(){if(!test.hidden)return;test.hidden=false;applyCapturedData();test.scrollIntoView({block:'nearest',behavior:'smooth'})}
   function prefillFromMessage(text){
     const phone=text.match(/(?:\+?7|8)[\s()\-]*\d(?:[\s()\-]*\d){9}/);
-    if(phone)capturedPhone=phone[0];
+    if(phone)capturedPhone=formatPhone(phone[0])||phone[0];
+    else if(/телефон|номер/i.test(text)){const partialPhone=text.match(/(?:\+?7|8)[\s()\-]*(?:\d[\s()\-]*){2,10}/);if(partialPhone)capturedPhone=partialPhone[0].trim()}
     const withoutPhone=phone?text.replace(phone[0],''):text;
     const address=withoutPhone.match(/(?:улица|улице|улицу|ул\.?|проспект|проспекте|проспекту|пр\.?|переулок|шоссе|набережная)\s+[^,.!?;]{2,70}?\s+(?:дом\s*)?\d+[а-яa-z0-9\/\-]*/i);
     if(address)capturedAddress=address[0];
     if(!test.hidden)applyCapturedData();
   }
-  function applyCapturedData(){
+  function applyCapturedData(versions=null){
     const phone=tq('#order-phone'),address=tq('#order-address');
-    if(capturedPhone&&(!phone.value||phone.value===autoPhone)&&phone.value!==capturedPhone){phone.value=capturedPhone;autoPhone=capturedPhone;phone.dispatchEvent(new Event('input',{bubbles:true}))}
-    if(capturedAddress&&(!address.value||address.value===autoAddress)&&address.value!==capturedAddress&&!houseSelect.value){address.value=capturedAddress;autoAddress=capturedAddress;address.dispatchEvent(new Event('input',{bubbles:true}))}
+    const canUpdate=(field,current,auto)=>versions ? Object.hasOwn(versions,field) && versions[field]===fieldVersions[field] : !current || current===auto;
+    if(capturedPhone&&canUpdate('phone',phone.value,autoPhone)&&phone.value!==capturedPhone){phone.value=capturedPhone;autoPhone=capturedPhone;phone.dispatchEvent(new Event('input',{bubbles:true}))}
+    if(capturedAddress&&canUpdate('address',address.value,autoAddress)&&address.value!==capturedAddress){address.value=capturedAddress;autoAddress=capturedAddress;address.dispatchEvent(new Event('input',{bubbles:true}))}
   }
-  function phoneDigits(){let d=tq('#order-phone').value.replace(/\D/g,'');if(d.length===11&&(d[0]==='7'||d[0]==='8'))d=d.slice(1);return /^\d{10}$/.test(d)?d:null}
+  async function handleOrderMessage(text){
+    if(test.hidden)return false;
+    const normalized=text.toLowerCase().trim().replace(/[.!?]+$/g,'');
+    const choice=normalized.match(/^(?:выбираю |выбрать )?(первый|второй|третий|четв[её]ртый)$/);
+    if(choice && !suggestions.hidden){
+      const index={'первый':0,'второй':1,'третий':2,'четвертый':3,'четвёртый':3}[choice[1]];
+      const option=suggestions.querySelectorAll('button')[index];
+      if(option){option.click();message(text,true);input.value='';status.textContent='Выбран адрес '+addressInput.value+'. Проверьте телефон и скажите подтверждаю заявку.';return true}
+    }
+    if(!tq('.code-area').hidden && selectedPhone===phoneDigits()){
+      const digits=text.replace(/\D/g,'');
+      if(/^\d{6}$/.test(digits) && /^(?:(?:код|код из смс)\s*[:—-]?\s*)?[\d\s-]+$/i.test(text.trim())){
+        message('Код получен',true);input.value='';tq('#order-code').value=digits;await tq('.verify-code').onclick();
+        return true;
+      }
+    }
+    if(/^(подтверждаю заявку|подтверждаю создание заявки|создать заявку|да,? подтверждаю)$/.test(normalized) || (normalized==='да' && announcedConsent && announcedConsent===houseSelect.value+':'+phoneDigits())){
+      const house=houseSelect.value, phone=phoneDigits();
+      if(!house||!phone||orderStatus!=='not_created'){status.textContent='Выберите точный адрес и укажите телефон перед подтверждением.';if(!suggestions.hidden){const items=[...suggestions.querySelectorAll('button')].slice(0,4);status.textContent='Найдено адресов: '+items.map((b,i)=>(i+1)+': '+b.textContent).join('; ')+'. Скажите первый, второй или выберите адрес в форме.'}message(status.textContent);return true}
+      message(text,true);input.value='';orderConsent=house+':'+phone;
+      if(verifiedPhone!==phone)await tq('.send-code').onclick();
+      if(orderConsent===houseSelect.value+':'+phoneDigits() && verifiedPhone===phone && orderStatus==='not_created')await tq('.create-order').onclick();
+      return true;
+    }
+    return false;
+  }
+  function formatPhone(value){
+    const text=String(value).trim();
+    if(!/^(?:\+?7|8)?[\d\s()\-]+$/.test(text))return null;
+    let digits=text.replace(/\D/g,'');
+    if(digits.length===11 && (digits[0]==='7'||digits[0]==='8'))digits=digits.slice(1);
+    if(!/^[3-9]\d{9}$/.test(digits))return null;
+    return '+7 ('+digits.slice(0,3)+') '+digits.slice(3,6)+'-'+digits.slice(6,8)+'-'+digits.slice(8);
+  }
+  function phoneDigits(){const formatted=formatPhone(tq('#order-phone').value);return formatted?formatted.replace(/\D/g,'').slice(1):null}
   async function api(path,method='GET',payload=null,version='0.1'){
     const opts={method,credentials:'include',headers:{Accept:'version='+version,'X-Requested-With':'XMLHttpRequest','X-Environment':'javascript'}};
     if(payload!==null){opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(payload)}
     const res=await fetch('https://skynet.ru/api'+path,opts);const obj=await res.json();if(!res.ok||obj.result==='error')throw new Error(obj.resultDesc||obj.resultCode||'Ошибка сервера');return obj;
   }
-  function updateButton(){const validPhone=phoneDigits();const verified=!!verifiedPhone&&verifiedPhone===validPhone;tq('.send-code').hidden=!validPhone||verified;tq('.create-order').hidden=!verified||!tq('#order-house').value;tq('.create-order').disabled=!tq('#order-house').value||!verified||orderInFlight}
-  tq('#order-phone').addEventListener('input',()=>{verifiedPhone=null;selectedPhone=null;tq('.code-area').hidden=true;updateButton()});tq('#order-house').addEventListener('change',updateButton);
+  function updateButton(){const validPhone=phoneDigits();const verified=!!verifiedPhone&&verifiedPhone===validPhone;tq('.send-code').hidden=!validPhone||verified;tq('.create-order').hidden=!verified||!tq('#order-house').value;tq('.create-order').disabled=!tq('#order-house').value||!verified||orderInFlight||orderStatus!=='not_created';
+    const house=tq('#order-house').value;
+    if(house&&validPhone&&orderStatus==='not_created'){
+      const signature=house+':'+validPhone;
+      if(announcedConsent!==signature){announcedConsent=signature;message('Проверьте адрес: '+(houseSelect.selectedOptions[0]?.textContent||tq('#order-address').value)+' и телефон: '+tq('#order-phone').value+'. Чтобы создать реальную заявку, скажите или напишите «подтверждаю заявку». С вами может связаться SkyNet.');}
+    }}
+  tq('#order-phone').addEventListener('blur',()=>{const field=tq('#order-phone'), formatted=formatPhone(field.value);if(formatted){field.value=formatted;autoPhone=formatted}else if(field.value.trim()){status.textContent='Введите полный номер телефона: +7 (___) ___-__-__.'}});
+  tq('#order-phone').addEventListener('input',e=>{if(e.isTrusted)fieldVersions.phone++;orderConsent=null;announcedConsent='';verifiedPhone=null;selectedPhone=null;tq('.code-area').hidden=true;updateButton()});tq('#order-house').addEventListener('change',updateButton);
   let addressTimer, addressVersion=0, addressLoad=null;
   const addressInput=tq('#order-address'), suggestions=tq('#address-suggestions'), houseSelect=tq('#order-house');
   function closeSuggestions(){suggestions.hidden=true;addressInput.setAttribute('aria-expanded','false')}
@@ -113,14 +166,28 @@
     const {streets,streets_max_length:width,homes}=addressCache;const matches=[];
     for(let i=0;i<homes.length&&matches.length<20;i++){const street=streets.slice(i*width,(i+1)*width).trim();for(const house of homes[i]){if(house.s!==3||!house.ir||house.ipa)continue;const label=street+' '+house.t;const normal=label.toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]+/gi,' ');if(query.every(t=>normal.includes(t))){matches.push({label,id:String(house.id)});if(matches.length>=20)break}}}
     suggestions.replaceChildren();
-    for(const item of matches){const button=document.createElement('button');button.type='button';button.setAttribute('role','option');button.textContent=item.label;button.addEventListener('click',()=>{addressVersion++;addressInput.value=item.label;houseSelect.replaceChildren(new Option(item.label,item.id,true,true));closeSuggestions();status.textContent='Адрес выбран. Подтвердите телефон.';updateButton()});suggestions.appendChild(button)}
-    suggestions.hidden=matches.length===0;addressInput.setAttribute('aria-expanded',String(matches.length>0));status.textContent=matches.length?'Выберите точный адрес из подсказок.':'Подходящий дом не найден. Уточните адрес или воспользуйтесь официальной формой.';updateButton();
+    if(matches.length===1){const item=matches[0];houseSelect.replaceChildren(new Option(item.label,item.id,true,true));updateButton()}
+    for(const item of matches){const button=document.createElement('button');button.type='button';button.setAttribute('role','option');button.textContent=item.label;button.addEventListener('click',()=>{addressVersion++;fieldVersions.address++;orderConsent=null;announcedConsent='';addressInput.value=item.label;autoAddress=item.label;capturedAddress=item.label;houseSelect.replaceChildren(new Option(item.label,item.id,true,true));closeSuggestions();status.textContent='Адрес выбран. Подтвердите телефон.';updateButton()});suggestions.appendChild(button)}
+    suggestions.hidden=matches.length===0;addressInput.setAttribute('aria-expanded',String(matches.length>0));status.textContent=matches.length===1?'Найден один адрес. Проверьте его и телефон.':matches.length?'Выберите точный адрес из подсказок.':'Подходящий дом не найден. Уточните адрес или воспользуйтесь официальной формой.';updateButton();
   }catch(e){if(version===addressVersion){closeSuggestions();status.textContent='Ошибка поиска адреса: '+e.message}}}
-  addressInput.addEventListener('input',()=>{addressVersion++;houseSelect.replaceChildren(new Option('Адрес не выбран',''));updateButton();clearTimeout(addressTimer);const version=addressVersion;addressTimer=setTimeout(()=>findAddresses(version),250)});
+  addressInput.addEventListener('input',e=>{if(e.isTrusted)fieldVersions.address++;orderConsent=null;announcedConsent='';addressVersion++;houseSelect.replaceChildren(new Option('Адрес не выбран',''));updateButton();clearTimeout(addressTimer);const version=addressVersion;addressTimer=setTimeout(()=>findAddresses(version),250)});
   addressInput.addEventListener('keydown',e=>{if(e.key==='Escape')closeSuggestions()});
-  tq('.send-code').onclick=async()=>{const phone=phoneDigits();if(!phone){status.textContent='Введите корректный российский номер телефона.';return}try{status.textContent='Проверяем телефон…';const r=await api('/orders/phones/'+encodeURIComponent(phone)+'/status');const d=r.data||{};if(d.status==='verified'){verifiedPhone=phone;status.textContent='Телефон уже подтверждён в этой сессии.';updateButton();return}if(d.need_captcha){status.textContent='SkyNet требует капчу. Подтвердите телефон в официальной форме и повторите проверку здесь.';return}if(d.next_send>1){selectedPhone=phone;tq('.code-area').hidden=false;status.textContent='Если код уже отправлен, введите его. Повторная отправка доступна позже.';return}const sent=await api('/orders/phones/'+encodeURIComponent(phone)+'/verify','PUT',{});selectedPhone=phone;if((sent.data||{}).result==='verified'){verifiedPhone=phone;status.textContent='Телефон подтверждён.';updateButton()}else{tq('.code-area').hidden=false;status.textContent='Если SkyNet отправил SMS, введите код.'}}catch(e){status.textContent='Не удалось подтвердить телефон: '+e.message+'. При запросе капчи используйте официальную форму.'}};
-  tq('.verify-code').onclick=async()=>{const code=tq('#order-code').value.trim();if(!selectedPhone||selectedPhone!==phoneDigits()||!/^\d{6}$/.test(code)){status.textContent='Введите шестизначный код для текущего номера.';return}try{status.textContent='Проверяем код…';const r=await api('/orders/phones/'+encodeURIComponent(selectedPhone)+'/verify','PUT',{code});if((r.data||{}).result==='verified'){verifiedPhone=selectedPhone;tq('#order-code').value='';status.textContent='Телефон подтверждён. Проверьте адрес и при желании создайте заявку.'}else status.textContent='Код не подтверждён. Проверьте его или воспользуйтесь формой SkyNet.';updateButton()}catch(e){status.textContent='Ошибка проверки кода: '+e.message}};
-  tq('.create-order').onclick=async()=>{const house=tq('#order-house').value,phone=phoneDigits();if(!house||!phone||verifiedPhone!==phone||orderInFlight)return;orderInFlight=true;orderStatus='pending';updateButton();try{status.textContent='Создаём заявку в SkyNet…';const r=await api('/orders','POST',{home_id:Number(house),phones:[phone]},'0.3');const token=r.order_temp_ident;if(!token){orderStatus='unknown';status.textContent=r.order_exists?'SkyNet сообщил о существующей заявке.':'Ответ получен, но временный идентификатор отсутствует. Проверьте заявку в SkyNet.';return}orderStatus='created';tariffStatus='loading';status.textContent='Заявка создана. Получаем тарифы…';const tariffs=await api('/orders/'+encodeURIComponent(token)+'/tarifs');if(!tariffs.data||typeof tariffs.data!=='object')throw new Error('SkyNet не вернул список тарифов');const records=Object.values(tariffs.data).filter(item=>item&&typeof item==='object'&&item.id);windowTariffs(records);result.hidden=false;result.textContent='Номер заявки: '+(r.order_id??'не указан')+'\nТарифов получено: '+records.length+'\n\n'+JSON.stringify(records,null,2);status.textContent=records.length?'Заявка создана; тарифы получены. Загружаем общий каталог оборудования…':'Заявка создана, но список тарифов пуст. Уточните условия у SkyNet.';try{const equipmentResponse=await fetch('https://skynet.ru/data/price-list.json',{credentials:'include',cache:'no-cache'});if(!equipmentResponse.ok)throw new Error('HTTP '+equipmentResponse.status);const equipment=await equipmentResponse.json();if(!Array.isArray(equipment))throw new Error('Неожиданный формат каталога');const activeEquipment=equipment.filter(item=>item.active===true);result.textContent+='\n\nОБЩИЙ КАТАЛОГ ОБОРУДОВАНИЯ (доступность по адресу не проверена):\n'+JSON.stringify(activeEquipment,null,2);status.textContent=records.length?'Заявка создана; тарифы и общий каталог оборудования получены.':'Заявка создана, но список тарифов пуст. Уточните условия у SkyNet.'}catch(e){status.textContent='Заявка создана, тарифы получены; каталог оборудования загрузить не удалось: '+e.message} }catch(e){if(orderStatus==='pending')orderStatus='unknown';if(tariffStatus==='loading')tariffStatus='error';status.textContent='Ошибка: '+e.message+'. Если заявка уже была создана, не отправляйте повторно до проверки в SkyNet.'}finally{orderInFlight=false;tq('.create-order').disabled=true}};
+  tq('.send-code').onclick=async()=>{const phone=phoneDigits();if(!phone){status.textContent='Введите корректный российский номер телефона.';return}try{status.textContent='Проверяем телефон…';const r=await api('/orders/phones/'+encodeURIComponent(phone)+'/status');if(phone!==phoneDigits())return;const d=r.data||{};if(d.status==='verified'){verifiedPhone=phone;status.textContent='Телефон уже подтверждён в этой сессии.';updateButton();return}if(d.need_captcha){status.textContent='SkyNet требует капчу. Подтвердите телефон в официальной форме и повторите проверку здесь.';return}if(d.next_send>1){selectedPhone=phone;tq('.code-area').hidden=false;status.textContent='Если код уже отправлен, введите его. Повторная отправка доступна позже.';return}const sent=await api('/orders/phones/'+encodeURIComponent(phone)+'/verify','PUT',{});if(phone!==phoneDigits())return;selectedPhone=phone;if((sent.data||{}).result==='verified'){verifiedPhone=phone;status.textContent='Телефон подтверждён.';updateButton()}else{tq('.code-area').hidden=false;status.textContent='Если SkyNet отправил SMS, введите код.'}}catch(e){status.textContent='Не удалось подтвердить телефон: '+e.message+'. При запросе капчи используйте официальную форму.'}};
+  tq('.verify-code').onclick=async()=>{
+    const code=tq('#order-code').value.trim(), phone=selectedPhone;
+    if(!phone||phone!==phoneDigits()||!/^\d{6}$/.test(code)){status.textContent='Введите шестизначный код для текущего номера.';return}
+    try{
+      status.textContent='Проверяем код…';
+      const r=await api('/orders/phones/'+encodeURIComponent(phone)+'/verify','PUT',{code});
+      if(phone!==selectedPhone||phone!==phoneDigits())return;
+      if((r.data||{}).result==='verified'){
+        verifiedPhone=phone;tq('#order-code').value='';tq('.code-area').hidden=true;
+        status.textContent='Телефон подтверждён.';updateButton();
+        if(orderConsent && orderConsent===houseSelect.value+':'+phone)await tq('.create-order').onclick();
+      }else status.textContent='Код не подтверждён. Проверьте его или воспользуйтесь формой SkyNet.';
+    }catch(e){status.textContent='Ошибка проверки кода: '+e.message}
+  };
+  tq('.create-order').onclick=async()=>{const house=tq('#order-house').value,phone=phoneDigits();if(!house||!phone||verifiedPhone!==phone||orderInFlight||orderStatus!=='not_created')return;orderInFlight=true;orderConsent=null;orderStatus='pending';updateButton();try{status.textContent='Создаём заявку в SkyNet…';const r=await api('/orders','POST',{home_id:Number(house),phones:[phone]},'0.3');const token=r.order_temp_ident;if(!token){orderStatus='unknown';status.textContent=r.order_exists?'SkyNet сообщил о существующей заявке.':'Ответ получен, но временный идентификатор отсутствует. Проверьте заявку в SkyNet.';return}orderStatus='created';tariffStatus='loading';status.textContent='Заявка создана. Получаем тарифы…';const tariffs=await api('/orders/'+encodeURIComponent(token)+'/tarifs');if(!tariffs.data||typeof tariffs.data!=='object')throw new Error('SkyNet не вернул список тарифов');const records=Object.values(tariffs.data).filter(item=>item&&typeof item==='object'&&item.id);windowTariffs(records);result.hidden=false;result.textContent='Номер заявки: '+(r.order_id??'не указан')+'\nТарифов получено: '+records.length+'\n\n'+JSON.stringify(records,null,2);status.textContent=records.length?'Заявка создана; тарифы получены. Загружаем общий каталог оборудования…':'Заявка создана, но список тарифов пуст. Уточните условия у SkyNet.';try{const equipmentResponse=await fetch('https://skynet.ru/data/price-list.json',{credentials:'include',cache:'no-cache'});if(!equipmentResponse.ok)throw new Error('HTTP '+equipmentResponse.status);const equipment=await equipmentResponse.json();if(!Array.isArray(equipment))throw new Error('Неожиданный формат каталога');const activeEquipment=equipment.filter(item=>item.active===true);result.textContent+='\n\nОБЩИЙ КАТАЛОГ ОБОРУДОВАНИЯ (доступность по адресу не проверена):\n'+JSON.stringify(activeEquipment,null,2);status.textContent=records.length?'Заявка создана; тарифы и общий каталог оборудования получены.':'Заявка создана, но список тарифов пуст. Уточните условия у SkyNet.'}catch(e){status.textContent='Заявка создана, тарифы получены; каталог оборудования загрузить не удалось: '+e.message} }catch(e){if(orderStatus==='pending')orderStatus='unknown';if(tariffStatus==='loading')tariffStatus='error';status.textContent='Ошибка: '+e.message+'. Если заявка уже была создана, не отправляйте повторно до проверки в SkyNet.'}finally{orderInFlight=false;tq('.create-order').disabled=true}};
 
   // Панель для ручной проверки поведения и состояний во время разработки.
   const debugStyle=document.createElement('style');debugStyle.textContent=`
