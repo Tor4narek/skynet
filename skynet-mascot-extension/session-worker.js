@@ -1,10 +1,16 @@
 const SESSION_KEY = 'skynet_shared_session_v1';
-const PATCH_FIELDS = new Set(['address', 'phone', 'houseId', 'houseLabel', 'formOpen', 'orderStatus', 'tariffStatus', 'tariffs', 'selectedTariffId']);
+const PATCH_FIELDS = new Set(['address', 'phone', 'houseId', 'houseLabel', 'formOpen', 'orderStatus', 'tariffStatus', 'tariffs', 'selectedTariffId', 'recommendedTariffId']);
 let queue = Promise.resolve();
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  if (!message || !['session.get', 'session.append', 'session.patch', 'session.claim_order'].includes(message.type)) return false;
+  if (!message || !['session.get', 'session.append', 'session.patch', 'session.claim_order', 'session.reset'].includes(message.type)) return false;
   queue = queue.catch(() => {}).then(async () => {
-    const state = (await chrome.storage.local.get(SESSION_KEY))[SESSION_KEY] || {timeline: [], history: []};
+    let state = (await chrome.storage.local.get(SESSION_KEY))[SESSION_KEY] || {timeline: [], history: []};
+    if (message.type === 'session.reset') {
+      state = {timeline: [], history: [], address: '', phone: '', houseId: '', houseLabel: '', formOpen: false, orderStatus: 'not_created', tariffStatus: 'not_requested', tariffs: [], selectedTariffId: '', recommendedTariffId: '', resetAt: Date.now()};
+      await chrome.storage.local.set({[SESSION_KEY]: state});
+      respond({state, reset:true});
+      return;
+    }
     if (message.type === 'session.claim_order') {
       if (state.orderStatus && state.orderStatus !== 'not_created') { respond({state, claimed:false}); return; }
       state.orderStatus = 'pending';

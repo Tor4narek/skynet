@@ -19,6 +19,7 @@
     {
       "resources": [
         "frames/*.png",
+        "icons/*.svg",
         "workflow-prototype.html"
       ],
       "matches": [

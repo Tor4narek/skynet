@@ -11,7 +11,7 @@ test('extracts a spoken code without accepting unrelated text',()=>{
 test('card uses only a returned tariff and a safe official link',()=>{
  const a=source.indexOf('  function renderTariffCard('),b=source.indexOf('  const tariffStyle=',a);assert.ok(a>=0);
  function element(tag){return {tag,children:[],appendChild(x){this.children.push(x)},addEventListener(){},scrollIntoView(){}}}
- const messages=element('div');const c=vm.createContext({document:{createElement:element},messages,URL,saveEntry(){},crypto:{randomUUID(){return 'id'}},tariffs:[{id:42,title:'Домашний',speed_mbits:100,price_month:1200,period:120,url:'https://example.com/other'}]});
+ const messages=element('div');const c=vm.createContext({document:{createElement:element},messages,URL,saveEntry(){},savePatch(){},recommendedTariffId:'',renderedTariffIds:new Set(),crypto:{randomUUID(){return 'id'}},tariffs:[{id:42,title:'Домашний',speed_mbits:100,price_month:1200,period:120,url:'https://example.com/other'}]});
  vm.runInContext(source.slice(a,b),c);c.renderTariffCard('999');assert.equal(messages.children.length,0);
  c.renderTariffCard('42');const card=messages.children[0];assert.equal(card.children.find(x=>x.tag==='h3').textContent,'Домашний');assert.equal(card.children.find(x=>x.tag==='a').href,'https://skynet.ru/internet/tarify/');
 });
