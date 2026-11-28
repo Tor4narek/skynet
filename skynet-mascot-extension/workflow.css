@@ -10,3 +10,7 @@ body{font-family:var(--sk-font-family);color:var(--sk-color-text);background:var
 .choice,.secondary,.primary,.reset,.fields input,.icon{border-radius:var(--sk-radius-control)}
 .choice,.secondary,.fields input{border-color:var(--sk-color-border)}
 .composer{padding:var(--sk-space-2) var(--sk-space-3) var(--sk-space-3)}.composer form{border-radius:var(--sk-radius-panel);padding:var(--sk-space-1)}
+
+.icon{display:grid;place-items:center}
+.icon .material-icons{font-size:20px}
+.voicebar button .material-icons,.secondary .material-icons{font-size:18px;vertical-align:-2px}

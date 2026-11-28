@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Три варианта помощника SkyNet</title>
+    <link rel="stylesheet" href="material-icons.css">
     <style>
         * {
             box-sizing: border-box
@@ -216,6 +217,18 @@
             font-size: 23px
         }
 
+        .close .material-icons {
+            font-size: inherit
+        }
+
+        .voice-quick .material-icons,
+        .voice-start .material-icons,
+        .voice-back .material-icons,
+        .hint strong .material-icons {
+            font-size: 18px;
+            vertical-align: -3px
+        }
+
         .body {
             flex: 1;
             overflow: auto;
@@ -288,7 +301,13 @@
             border-radius: 12px;
             background: #eef5ee;
             cursor: pointer;
-            font-size: 17px
+            font-size: 17px;
+            display: grid;
+            place-items: center
+        }
+
+        .icon .material-icons {
+            font-size: 20px
         }
 
         .send {
@@ -792,27 +811,27 @@
 </nav>
 <div class="widget" data-theme="1">
     <div class="hint">
-        <button class="close hint-close" aria-label="Закрыть приглашение">×</button>
+        <button class="close hint-close" aria-label="Закрыть приглашение"><span class="material-icons" aria-hidden="true">close</span></button>
         <strong id="hint-title">Помочь выбрать интернет?</strong>
         <p id="hint-text">Подберём тариф для вашего дома вместе.</p>
         <div class="hint-actions">
             <button class="action open-chat">Написать</button>
-            <button class="voice-quick" type="button">🎙 Говорить</button>
+            <button class="voice-quick" type="button"><span class="material-icons" aria-hidden="true">mic</span> Говорить</button>
         </div>
     </div>
     <section class="panel" aria-label="Чат с помощником">
         <header class="head">
             <div class="avatar"><img src="mascot_states/frames/idle_1.png" alt=""></div>
             <div class="title">Помощник SkyNet</div>
-            <button class="close close-chat" aria-label="Закрыть чат">×</button>
+            <button class="close close-chat" aria-label="Закрыть чат"><span class="material-icons" aria-hidden="true">close</span></button>
         </header>
         <div class="body">
             <div class="msg">Привет! Назовите улицу и номер дома — помогу выбрать интернет.</div>
             <div class="messages"></div>
         </div>
         <form class="input"><input aria-label="Сообщение" placeholder="Напишите сообщение..." autocomplete="off">
-            <button type="button" class="icon mic" aria-label="Голосовой режим">🎙</button>
-            <button class="icon send" aria-label="Отправить">↑</button>
+            <button type="button" class="icon mic" aria-label="Голосовой режим"><span class="material-icons" aria-hidden="true">mic</span></button>
+            <button class="icon send" aria-label="Отправить"><span class="material-icons" aria-hidden="true">send</span></button>
         </form>
         <div class="foot">Демо · без отправки данных</div>
         <div class="voice">
@@ -822,8 +841,8 @@
                 выбрать интернет. На какой улице и в каком доме вы хотите его подключить?</p></div>
             <div class="voice-status"></div>
             <div class="voice-controls">
-                <button class="action voice-start">🎙 Говорить</button>
-                <button class="back voice-back">⌨ Написать</button>
+                <button class="action voice-start"><span class="material-icons" aria-hidden="true">mic</span> Говорить</button>
+                <button class="back voice-back"><span class="material-icons" aria-hidden="true">keyboard</span> Написать</button>
             </div>
             <div class="demo">Демо голосового экрана: микрофон и распознавание пока не подключены</div>
         </div>
@@ -837,12 +856,12 @@
     const themes = {
         1: ['Помочь выбрать интернет?', 'Подберём тариф для вашего дома вместе.'],
         2: ['Нужна помощь с тарифом?', 'Можете спросить меня здесь или голосом.'],
-        3: ['Привет! Я помогу 👋', 'Разберёмся с тарифом и роутером без сложных слов.']
+        3: ['Привет! Я помогу <span class="material-icons" aria-hidden="true">waving_hand</span>', 'Разберёмся с тарифом и роутером без сложных слов.']
     };
     document.querySelectorAll('[data-theme][aria-pressed]').forEach(b => b.addEventListener('click', () => {
         document.querySelectorAll('[data-theme][aria-pressed]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
         widget.dataset.theme = b.dataset.theme;
-        document.querySelector('#hint-title').textContent = themes[b.dataset.theme][0];
+        document.querySelector('#hint-title').innerHTML = themes[b.dataset.theme][0];
         document.querySelector('#hint-text').textContent = themes[b.dataset.theme][1];
     }));
 

@@ -47,3 +47,10 @@
 .designer-panel[hidden]{display:none}.designer-panel h3{margin:0 0 5px;font-size:15px}.designer-panel p{font-size:12px;line-height:1.4;color:var(--sk-color-text-muted);margin:7px 0}.designer-grid{display:flex;flex-wrap:wrap;gap:var(--sk-space-2)}
 .designer-panel button{border:1px solid var(--sk-color-border);background:var(--sk-color-surface-muted);border-radius:var(--sk-radius-control);padding:7px 9px;color:var(--sk-color-primary);font:12px var(--sk-font-family);cursor:pointer}.designer-panel button:hover{filter:brightness(.97)}.designer-status{padding:6px 0;font-weight:650}
 .messages{margin-bottom:var(--sk-space-section)}
+
+.close .material-icons{font-size:inherit}
+.voice-quick .material-icons,.voice-start .material-icons,.voice-back .material-icons{font-size:18px;vertical-align:-3px}
+.icon{display:grid;place-items:center}
+.icon .material-icons{font-size:20px}
+.design-debug__toggle .material-icons,.demo-workflow-close .material-icons{font-size:inherit}
+.designer-toggle .material-icons{font-size:16px;vertical-align:-3px}

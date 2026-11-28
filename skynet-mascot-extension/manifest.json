@@ -24,6 +24,8 @@
         "frames/*.png",
         "workflow-prototype.html",
         "workflow-prototype.js",
+        "material-icons.css",
+        "material-icons.woff2",
         "design-tokens.css",
         "extension.css",
         "workflow.css"
