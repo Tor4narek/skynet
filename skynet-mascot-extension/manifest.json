@@ -10,7 +10,8 @@
         "https://www.skynet.ru/*"
       ],
       "js": [
-        "content.js"
+        "content.js",
+        "ui.js"
       ],
       "run_at": "document_idle"
     }
@@ -20,7 +21,11 @@
       "resources": [
         "frames/*.png",
         "icons/*.svg",
-        "workflow-prototype.html"
+        "workflow-prototype.html",
+        "extension.css",
+        "design-tokens.css",
+        "material-icons.css",
+        "material-icons.woff2"
       ],
       "matches": [
         "https://skynet.ru/*",
