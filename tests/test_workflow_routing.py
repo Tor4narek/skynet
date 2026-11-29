@@ -5,10 +5,45 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend.app import ActionFilter, app, router_search_context, tariff_recommendation, workflow_routes
+from backend.app import ActionFilter, app, router_search_context, tariff_recommendation, workflow_routes, selected_equipment_from_speech, selected_displayed_tariff, wants_skip_provider_router, equipment_comparison
 
 
 class WorkflowRoutingTests(unittest.TestCase):
+    def test_first_means_first_displayed_tariff(self):
+        options=[{'shown':True,'id':'400'}, {'shown':True,'id':'100'}, {'shown':False,'id':'800'}]
+        self.assertEqual(selected_displayed_tariff('хочу первый',options),0)
+        self.assertEqual(selected_displayed_tariff('давай второй тариф',options),1)
+        self.assertIsNone(selected_displayed_tariff('сколько стоит первый?',options))
+        self.assertIsNone(selected_displayed_tariff('не хочу первый',options))
+    def test_spoken_equipment_choice_requires_an_unambiguous_model(self):
+        options=[{'model':'Cudy M3000 (1-Pack)'},{'model':'Cudy WR3000'}]
+        self.assertEqual(selected_equipment_from_speech('давай куди виар три тысячи',options),1)
+        self.assertEqual(selected_equipment_from_speech('куди дабл ю а три тысячи',options),1)
+        self.assertEqual(selected_equipment_from_speech('давай первый',options),0)
+        self.assertEqual(selected_equipment_from_speech('второй роутер',options),1)
+        self.assertIsNone(selected_equipment_from_speech('а чем они отличаются',options))
+        self.assertIsNone(selected_equipment_from_speech('я же сказал три тысячи',options))
+        self.assertIsNone(selected_equipment_from_speech('сколько стоит куди виар три тысячи?',options))
+
+    def test_equipment_comparison_uses_catalog_facts_and_skip_requires_clear_intent(self):
+        comparison=equipment_comparison([
+            {'model':'Cudy M3000 (1-Pack)','price':4500,'wan_gbps':2.5},
+            {'model':'Cudy WR3000','price':3500},
+        ])
+        self.assertIn('4500 ₽, WAN до 2.5 Гбит/с',comparison)
+        self.assertIn('3500 ₽, скорость WAN в каталоге не указана',comparison)
+        self.assertTrue(wants_skip_provider_router('у меня свой роутер'))
+        self.assertTrue(wants_skip_provider_router('не нужен мне роутер'))
+        self.assertFalse(wants_skip_provider_router('иди на хуй'))
+        self.assertFalse(wants_skip_provider_router('а чем отличаются роутеры'))
+
+    def test_saved_equipment_closes_catalog_route(self):
+        options={'equipment':[{'model':'Cudy WR3000','price':3500}]}
+        routes=workflow_routes({'order_status':'created','stage':'installation_saved',
+                                'selected_tariff_id':'1','saved_equipment':'Cudy WR3000'},options)
+        self.assertNotIn('equipment',routes)
+        self.assertIn('summary',routes)
+
     def test_blocked_order_status_is_reported_without_involving_model(self):
         with TestClient(app) as client, patch('backend.app.key', side_effect=AssertionError('No model call expected')):
             with patch.dict('os.environ', {'ALLOWED_ORIGINS': 'https://skynet.ru'}):
@@ -197,3 +232,4 @@ class WorkflowRoutingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
