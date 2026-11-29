@@ -13,7 +13,7 @@
   let frame=0,state='idle', dismissed=sessionStorage.getItem('skynetMascotDismissed')==='1';
   let revealed=false,pendingInvitation=null;
   widget.classList.add('waiting');hint.classList.add('hidden');
-  setTimeout(()=>{revealed=true;widget.classList.remove('waiting');if(!dismissed&&!widget.classList.contains('open')){const invitation=pendingInvitation||['Помочь выбрать интернет?','Подберём тариф для вашего дома вместе.'];invite(...invitation)}pendingInvitation=null},5000);
+  setTimeout(()=>{host.style.visibility='visible';revealed=true;widget.classList.remove('waiting');if(!dismissed&&!widget.classList.contains('open')){const invitation=pendingInvitation||['Помочь выбрать интернет?','Подберём тариф для вашего дома вместе.'];invite(...invitation)}pendingInvitation=null},900);
   const frames={idle:[1,1,1,1,1,2,3,1,1,1,1],greeting:[1,2,3,2],listening:[1,2,3],speaking:[1,2,3,2],thinking:[1,2,3,2],presenting:[1,2,3,2],question:[1,2,3,2],error:[1,2,3,2]};
   function render(){const seq=frames[state];const n=motion.matches?seq[0]:seq[frame%seq.length];character.src=chrome.runtime.getURL(`frames/${state}_${n}.png`)}
   render();setInterval(()=>{if(!motion.matches){frame++;render()}},320);
@@ -50,7 +50,7 @@
   q('.foot').textContent='Сообщения обрабатываются помощником';
   q('.body > .msg').textContent='Привет! Расскажите, как вы пользуетесь интернетом.';
   function setState(next){if(frames[next]){state=next;frame=0;render()}}
-  const seenSessionEntries=new Set();let applyingSession=false,sessionReady=Promise.resolve();
+  const seenSessionEntries=new Set();let applyingSession=false,sessionReady=Promise.resolve(),lastResetAt=null;
   function sessionCall(payload){return chrome.runtime.sendMessage(payload).catch(()=>null)}
   function savePatch(patch){return applyingSession?Promise.resolve(null):sessionCall({type:'session.patch',patch})}
   function saveProgress(patch,sessionFields={}){
@@ -90,6 +90,20 @@
   function applySession(state){
     if(!state)return;applyingSession=true;
     try{
+      if(lastResetAt!==null&&state.resetAt&&state.resetAt!==lastResetAt){
+        history.length=0;seenSessionEntries.clear();renderedTariffIds.clear();
+        capturedAddress='';capturedPhone='';autoAddress='';autoPhone='';
+        verifiedPhone=null;selectedPhone=null;orderConsent=null;announcedConsent='';rejectedDetails=null;
+        orderToken='';orderReference='';sessionStorage.removeItem('skynetOrderToken');sessionStorage.removeItem('skynetOrderReference');
+        selectedInstallation=null;installationSlots=[];pendingRouterChoices=null;
+        if(recording||voiceMode)exitVoice();
+        pendingFormRequest=null;activeRequestId=null;tariffRecommendationPending=false;
+        test.hidden=true;smsBlock.hidden=true;tq('.code-area').hidden=true;
+        tq('#order-address').value='';tq('#order-flat').value='';tq('#order-phone').value='';
+        houseSelect.replaceChildren(new Option('Адрес не выбран',''));
+        messages.replaceChildren();
+      }
+      lastResetAt=state.resetAt||0;
       if(Array.isArray(state.history)){history.splice(0,history.length,...state.history.filter(x=>x&&['user','assistant'].includes(x.role)&&typeof x.content==='string').slice(-40))}
       if(Array.isArray(state.tariffs))tariffs=state.tariffs;
       if(state.orderReference&&orderReference!==state.orderReference){
@@ -197,20 +211,21 @@
       && orderStatus==='not_created'&&!smsRequestInFlight&&!smsVerificationInFlight
       && tq('.code-area').hidden && !orderInFlight){
       const versions={};
+      const flatVersionValid=pendingFormRequest.address===fieldVersions.address;
       if(typeof e.fields.address==='string' && e.fields.address.trim()){capturedAddress=e.fields.address.trim().slice(0,200);versions.address=pendingFormRequest.address}
-      if(typeof e.fields.flat==='string'&&pendingFormRequest.address===fieldVersions.address){
-        const flat=e.fields.flat.trim();
-        if(/^[\dа-яa-z/-]{1,20}$/i.test(flat)){
-          const field=tq('#order-flat');
-          if(field.value!==flat){field.value=flat;field.dispatchEvent(new Event('input',{bubbles:true}))}
-        }
-      }
       if(typeof e.fields.phone==='string'){
         const phone=formatPhone(e.fields.phone);
         if(phone){capturedPhone=phone;versions.phone=pendingFormRequest.phone}
       }
       showAddressForm(false);
       applyCapturedData(versions);
+      if(typeof e.fields.flat==='string'&&flatVersionValid){
+        const flat=e.fields.flat.trim();
+        if(/^[\dа-яa-z/-]{1,20}$/i.test(flat)){
+          const field=tq('#order-flat');
+          if(field.value!==flat){field.value=flat;field.dispatchEvent(new Event('input',{bubbles:true}))}
+        }
+      }
       if(Object.hasOwn(versions,'phone') && versions.phone===fieldVersions.phone && !phoneDigits())status.textContent='Не удалось распознать полный номер. Уточните его или введите в формате +7 (___) ___-__-__.';
     }
     if(e.type==='transcript.partial' && !discardAudioInput){if(recording && e.text.trim()){recording.heardSpeech=true;recording.lastSpeech=performance.now()}partial=e.text;const text=[...recognized,partial].filter(Boolean).join(' ');if(tq('.code-area').hidden)showLiveTranscript(text)}
@@ -230,6 +245,13 @@
       if(await handleOrderMessage(text,voiceNode)){
         if(!smsVerificationInFlight&&!orderInFlight)await replyToOrderAction(voiceAnswer);
         return;
+      }
+      if(orderProgress.savedEquipment&&!selectedInstallation&&!installationSlots.length&&!orderProgress.pendingEquipment
+        &&/^(?:давай|да|погнали)[.! ]*$/i.test(text)
+        &&/можно выбрать время подключения/i.test(history.at(-1)?.content||'')){
+        voiceNode?.remove();input.value='';
+        const entry=message(text,true,'user');await entry.sessionWrite;
+        await showInstallationSlots();return;
       }
     }
     busy=true;lastUserText=text;
@@ -309,7 +331,7 @@
     const badge=document.createElement('span');badge.className='tariff-badge';badge.textContent=primary?'Рекомендую':'Альтернатива';card.appendChild(badge);
     const title=document.createElement('h3');title.textContent=String(tariff.title||tariff.name||'Тариф SkyNet');card.appendChild(title);
     const speed=Number(tariff.speed_mbits??tariff.speed_mbps);if(Number.isFinite(speed)&&speed>0){const line=document.createElement('p');line.textContent='До '+speed+' Мбит/с';card.appendChild(line)}
-    const rawPrice=tariff.price_period_rub??tariff.price_month??tariff.price, price=Number(rawPrice), period=Number(tariff.period_days??tariff.period)||Number(String(tariff.title||tariff.name||'').match(/\b(\d+)\s*дн/i)?.[1]);if(rawPrice!=null&&rawPrice!==''&&Number.isFinite(price)&&price>=0){const line=document.createElement('p');line.textContent=price.toLocaleString('ru-RU')+' ₽'+(Number.isFinite(period)&&period>0?' за '+period+' дн.':' — период оплаты уточняется');card.appendChild(line)}
+    const priceText=workflowRules.tariffPrice(tariff);if(priceText){const line=document.createElement('p');line.textContent=priceText;card.appendChild(line)}
     const fee=Number(tariff.price_add);
     if(Number.isFinite(fee)&&fee>0){const line=document.createElement('p');line.textContent='Доплата '+fee.toLocaleString('ru-RU')+' ₽';card.appendChild(line)}
     const link=document.createElement('a');let target='https://skynet.ru/internet/tarify/';
@@ -430,7 +452,7 @@
       selectedInstallation=slot;installationSlots=[];
       await saveProgress({installation:slot,slots:[]});
       root.querySelectorAll('.installation-card').forEach(card=>card.remove());
-      await workflowReply('В заявке сохранено время подключения: '+workflowRules.slotLabel(slot)+'.');
+      await workflowReply('В заявке сохранено время подключения: '+workflowRules.slotLabel(slot)+'. '+orderSummaryText());
     }catch(error){await workflowReply('Не удалось сохранить время. Выбор пока не подтверждён.')}
     finally{installationBusy=false}
   }
@@ -444,12 +466,21 @@
         id:String(item.id), title:item.title||item.name||'', shown:renderedTariffIds.has(String(item.id)), speed:item.speed_mbits??item.speed_mbps,
         price:item.price_period_rub??item.price_month??item.price, period:item.period_days??item.period,
       })):[],
-      equipment:(orderProgress.equipmentOptions||[]).slice(0,3).map(item=>({model:item.model,price:item.price_rub})),
+      equipment:(orderProgress.equipmentOptions||[]).slice(0,3).map(item=>({model:item.model,price:item.price_rub,wan_gbps:item.wan_gbps})),
       pending_equipment:orderProgress.pendingEquipment?{model:orderProgress.pendingEquipment.model,price:orderProgress.pendingEquipment.price_rub}:null,
       slot:installationSlots.slice(0,120).map(({date,time})=>({date,time})),
       router:(pendingRouterChoices?.candidates||[]).map(({brand,model})=>({brand,model})),
       address:orderStatus==='not_created'&&!suggestions.hidden?[...suggestions.querySelectorAll('button')].map(button=>button.textContent):[],
     };
+  }
+  function orderSummaryText(){
+    const details=orderProgress.orderDetails||{};
+    const tariff=tariffs.find(item=>String(item.id)===String(orderProgress.savedTariff?.id));
+    const savedTariff=orderProgress.savedTariff?{...orderProgress.savedTariff}:null;
+    const summary=workflowRules.orderSummary({...orderProgress,...details,orderStatus,selectedInstallation,savedTariff});
+    const price=tariff?workflowRules.tariffPrice(tariff):'';
+    const fee=Number(tariff?.price_add);
+    return summary+(price?' Стоимость тарифа — '+price+'.':'')+(Number.isFinite(fee)&&fee>0?' Доплата — '+fee.toLocaleString('ru-RU')+' ₽.':'');
   }
   async function runWorkflowAction(request,event){
     setState('idle');
@@ -464,7 +495,7 @@
         'Ожидание SMS ещё не началось. Проверьте адрес и телефон и подтвердите их, когда будете готовы.';
       await workflowReply(reply,voice);
     }else if(route==='summary'){
-      await workflowReply(workflowRules.orderSummary({...orderProgress,orderStatus,selectedInstallation})||'Заявка ещё не создана.',voice);
+      await workflowReply(orderSummaryText()||'Заявка ещё не создана.',voice);
     }else if((route==='installation'||route==='decline_provider_router')&&orderStatus==='created'){
       await showInstallationSlots();
     }else if(route==='delivery'&&orderStatus==='created'){
@@ -567,7 +598,8 @@
         return;
       }
       await api(path,'PATCH',{devices_price_list:[device]});
-      await saveProgress({pendingEquipment:null,savedEquipment:{...item,id:device.id}});
+      await saveProgress({pendingEquipment:null,savedEquipment:{...item,id:device.id},equipmentOptions:[]});
+      root.querySelectorAll('.equipment-card,.equipment-next').forEach(card=>card.remove());
       await workflowReply('В заявку добавлен '+item.model+' за '+item.price_rub+' ₽. Можно выбрать время подключения.');
       renderInstallationNext();
     }catch(error){await workflowReply('Не удалось подтвердить добавление роутера. Скажите «добавляй», чтобы повторить, или перейдите к выбору времени.')}
@@ -593,7 +625,8 @@
     const skip=document.createElement('button');skip.type='button';skip.className='action equipment-next';skip.textContent='Продолжить без роутера SkyNet';
     skip.onclick=async()=>{
       if(busy||progressBusy||installationBusy)return;
-      await saveProgress({pendingEquipment:null});
+      await saveProgress({pendingEquipment:null,equipmentOptions:[]});
+      root.querySelectorAll('.equipment-card,.equipment-next').forEach(card=>card.remove());
       renderEquipmentConfirmation();
       await workflowReply('Продолжим без роутера SkyNet. Можно выбрать время подключения.');
       renderInstallationNext();
@@ -648,6 +681,7 @@
   const smsBlock=test.querySelector('.code-area');smsBlock.classList.add('test-order');
   const tq=x=>test.querySelector(x)||(smsBlock.matches(x)?smsBlock:smsBlock.querySelector(x)), status=tq('.order-status');
   let addressCache=null, selectedPhone=null, verifiedPhone=null, orderInFlight=false, smsRequestInFlight=false, smsVerificationInFlight=false, orderConsent=null, announcedConsent='', rejectedDetails=null;
+  let phoneInputTimer=null;
   function showAddressForm(prefill=true){if(!test.hidden)return;messages.appendChild(test);test.hidden=false;saveEntry({id:crypto.randomUUID(),kind:'form'});savePatch({formOpen:true});if(prefill)applyCapturedData();test.scrollIntoView({block:'nearest',behavior:'smooth'})}
   function showSmsPrompt(){
     if(!smsBlock.hidden)return;
@@ -833,13 +867,19 @@
   function updateButton(){const validPhone=phoneDigits();const verified=!!verifiedPhone&&verifiedPhone===validPhone;tq('.send-code').hidden=true;tq('.create-order').hidden=true;tq('.create-order').disabled=!tq('#order-house').value||!verified||orderInFlight||orderStatus!=='not_created';
     const house=tq('#order-house').value;
     const confirm=tq('.confirm-details');if(confirm){confirm.hidden=orderStatus!=='not_created'||orderInFlight||!!(orderConsent&&orderConsent===house+':'+validPhone);confirm.disabled=!house||!validPhone||rejectedDetails===house+':'+validPhone;}
-    if(house&&validPhone&&orderStatus==='not_created'){
+    if(house&&validPhone&&orderStatus==='not_created'&&!phoneInputTimer){
       const signature=house+':'+validPhone;
       if(announcedConsent!==signature&&rejectedDetails!==signature){announcedConsent=signature;message('Проверьте адрес: '+(houseSelect.selectedOptions[0]?.textContent||tq('#order-address').value)+(tq('#order-flat').value?', квартира '+tq('#order-flat').value:'')+' и телефон: '+tq('#order-phone').value+'. Чтобы создать реальную заявку, скажите или напишите «подтверждаю заявку». ');}
     }}
   tq('#order-flat').addEventListener('input',()=>{fieldVersions.address++;savePatch({flat:tq('#order-flat').value});orderConsent=null;announcedConsent='';updateButton()});
   tq('#order-phone').addEventListener('blur',()=>{const field=tq('#order-phone'), formatted=formatPhone(field.value);if(formatted){field.value=formatted;autoPhone=formatted}else if(field.value.trim()){status.textContent='Введите полный номер телефона: +7 (___) ___-__-__.'}});
-  tq('#order-phone').addEventListener('input',e=>{if(e.isTrusted)fieldVersions.phone++;savePatch({phone:tq('#order-phone').value});orderConsent=null;announcedConsent='';verifiedPhone=null;selectedPhone=null;tq('.code-area').hidden=true;updateButton()});tq('#order-house').addEventListener('change',updateButton);
+  tq('#order-phone').addEventListener('input',e=>{
+    if(e.isTrusted)fieldVersions.phone++;
+    savePatch({phone:tq('#order-phone').value});orderConsent=null;announcedConsent='';verifiedPhone=null;selectedPhone=null;tq('.code-area').hidden=true;
+    clearTimeout(phoneInputTimer);phoneInputTimer=null;
+    if(e.isTrusted)phoneInputTimer=setTimeout(()=>{phoneInputTimer=null;updateButton()},700);
+    else updateButton();
+  });tq('#order-house').addEventListener('change',updateButton);
   let addressTimer, addressVersion=0, addressLoad=null;
   const addressInput=tq('#order-address'), suggestions=tq('#address-suggestions'), houseSelect=tq('#order-house');
   function closeSuggestions(){suggestions.hidden=true;addressInput.setAttribute('aria-expanded','false')}
@@ -923,11 +963,13 @@
       orderStatus='created';tariffStatus='loading';status.textContent='Подбираю тарифы для вас…';
       if(typeof sessionStorage!=='undefined')await savePatch({orderStatus,tariffStatus,orderReference});
       const flat=tq('#order-flat').value.trim();
+      const details={address:houseSelect.selectedOptions?.[0]?.textContent||tq('#order-address').value,phone:tq('#order-phone').value,flat:''};
       if(flat){
         if(r.order_exists)message('Для существующей заявки номер квартиры нужно уточнить у SkyNet.');
-        else try{await api('/orders/'+encodeURIComponent(token),'PATCH',{flat})}
+        else try{await api('/orders/'+encodeURIComponent(token),'PATCH',{flat});details.flat=flat}
         catch(error){message('Заявка создана, но квартиру сохранить не удалось. Уточните её при связи со SkyNet.');}
       }
+      await saveProgress({orderDetails:details});
       const response=await api('/orders/'+encodeURIComponent(token)+'/tarifs');
       if(!response.data||typeof response.data!=='object')throw new Error('SkyNet не вернул список тарифов');
       const records=Object.values(response.data).filter(item=>item&&typeof item==='object'&&item.id);
@@ -963,4 +1005,5 @@
   sessionReady=sessionCall({type:'session.get'}).then(result=>applySession(result?.state));
   if(!findTariffs()){const watcher=new MutationObserver(()=>{if(findTariffs())watcher.disconnect()});watcher.observe(document.body,{childList:true,subtree:true});setTimeout(()=>watcher.disconnect(),15000)}
 })();
+
 
