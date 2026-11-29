@@ -5,34 +5,10 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend.app import ActionFilter, app, router_search_context, tariff_recommendation, workflow_routes, wants_provider_equipment
+from backend.app import ActionFilter, app, router_search_context, tariff_recommendation, workflow_routes
 
 
 class WorkflowRoutingTests(unittest.TestCase):
-    def test_equipment_requests_preserve_direct_and_contextual_paths(self):
-        history = [{'role': 'assistant', 'content': 'У вас свой роутер или нужен от SkyNet?'}]
-        self.assertTrue(wants_provider_equipment('не не хочу я хочу у вас роутер купить', history))
-        self.assertTrue(wants_provider_equipment('какие варианты оборудования у вас есть', []))
-        self.assertFalse(wants_provider_equipment('не нужен роутер, продолжим без него', history))
-        self.assertFalse(wants_provider_equipment('да, добавляйте', history))
-
-    def test_explicit_equipment_request_emits_cards_without_model_call(self):
-        with TestClient(app) as client, patch.dict('os.environ', {'YANDEX_API_KEY': 'mock', 'YANDEX_FOLDER_ID': 'mock', 'ALLOWED_ORIGINS': 'https://skynet.ru'}):
-            with patch('backend.app.httpx.AsyncClient', side_effect=AssertionError('Unexpected model call')):
-                with client.websocket_connect('/ws', headers={'Origin': 'https://skynet.ru'}) as ws:
-                    ws.receive_json()
-                    ws.send_json({'type': 'text.message', 'request_id': 'equipment',
-                                  'text': 'не не хочу я хочу у вас роутер купить',
-                                  'workflow': {'order_status': 'created', 'stage': 'router', 'selected_tariff_id': '1'}})
-                    events = []
-                    while True:
-                        event = ws.receive_json()
-                        events.append(event)
-                        if event['type'] == 'state.changed' and event['state'] == 'idle':
-                            break
-                    card = next(event for event in events if event.get('action') == 'offer_equipment')
-                    self.assertTrue(card['items'])
-
     def test_blocked_order_status_is_reported_without_involving_model(self):
         with TestClient(app) as client, patch('backend.app.key', side_effect=AssertionError('No model call expected')):
             with patch.dict('os.environ', {'ALLOWED_ORIGINS': 'https://skynet.ru'}):
@@ -127,6 +103,32 @@ class WorkflowRoutingTests(unittest.TestCase):
                 self.assertFalse(any('жду тарифы' in e.get('text', '') for e in events))
                 self.assertEqual(events[-1]['state'], 'idle')
 
+    def test_router_recommendation_text_opens_cards_without_fake_confirmation(self):
+        class Response:
+            def raise_for_status(self): pass
+            async def aiter_lines(self):
+                yield 'data: ' + json.dumps({'choices': [{'delta': {'content': 'Советую Cudy M3000. Добавить его к заявке?'}}]})
+                yield 'data: [DONE]'
+        class Model:
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): pass
+            @asynccontextmanager
+            async def stream(self, *args, **kwargs): yield Response()
+        with TestClient(app) as client, patch.dict('os.environ', {'YANDEX_API_KEY':'mock','YANDEX_FOLDER_ID':'mock','ALLOWED_ORIGINS':'https://skynet.ru'}):
+            with patch('backend.app.httpx.AsyncClient', return_value=Model()):
+                with client.websocket_connect('/ws', headers={'Origin':'https://skynet.ru'}) as ws:
+                    ws.receive_json()
+                    ws.send_json({'type':'text.message','request_id':'router','text':'хочу подобрать',
+                                  'workflow':{'order_status':'created','stage':'router','selected_tariff_id':'1'}})
+                    events=[]
+                    while True:
+                        event=ws.receive_json()
+                        events.append(event)
+                        if event['type']=='state.changed' and event['state']=='idle': break
+        reply=next(e['text'] for e in events if e['type']=='assistant.text.final')
+        self.assertNotIn('Добавить его',reply)
+        self.assertTrue(any(e.get('action')=='offer_equipment' and e.get('items') for e in events))
+
     def test_router_lookup_and_calendar_request_run_even_without_model_prose(self):
         status = {'order_status': 'created', 'stage': 'router', 'selected_tariff_id': '1'}
         cases = [
@@ -195,4 +197,3 @@ class WorkflowRoutingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-

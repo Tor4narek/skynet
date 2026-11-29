@@ -72,7 +72,7 @@ class ActionFilter:
                     value = json.loads(raw)
                     if isinstance(value, dict):
                         self.form_data = {k: v.strip()[:200] for k, v in value.items()
-                                          if k in ('address', 'phone') and isinstance(v, str) and v.strip()}
+                                          if k in ('address', 'phone', 'flat') and isinstance(v, str) and v.strip()}
                 except (ValueError, TypeError):
                     pass
                 self.buffer = self.buffer[end + 2:]
@@ -225,8 +225,8 @@ def wants_provider_equipment(text, history):
     provider = bool(re.search(r'скай\s*н[еэ]т|skynet|у вас|ваш', query))
     intent = bool(re.search(r'куп|нуж|хочу|подбер|предлож|покаж|откр|вариант|како[ей]', query))
     contextual = bool(re.search(r'роутер|оборудован|маршрутизатор', previous, re.I))
-    return intent and ((equipment and provider) or (provider and contextual) or
-                       (equipment and re.search(r'вариант|како[ей]|предлож|покаж', query)))
+    return intent and ((equipment and provider) or (provider and contextual)
+                       or (equipment and re.search(r'вариант|како[ей]|предлож|покаж', query)))
 
 
 def explicit_router_check(workflow, text, history):
@@ -398,7 +398,7 @@ async def conversation(ws: WebSocket):
             if not isinstance(tariffs, list):
                 tariffs = []
             workflow = data.get('workflow') if isinstance(data.get('workflow'), dict) else {}
-            allowed_status = {'form_open', 'address_selected', 'phone_verified', 'sms_pending', 'order_status', 'tariff_status', 'form_address', 'form_phone', 'selected_tariff_id', 'stage', 'saved_tariff', 'saved_equipment', 'pending_equipment', 'installation_date', 'installation_time', 'awaiting_details_confirmation'}
+            allowed_status = {'form_open', 'address_selected', 'phone_verified', 'sms_pending', 'order_status', 'tariff_status', 'form_address', 'form_flat', 'form_phone', 'selected_tariff_id', 'stage', 'saved_tariff', 'saved_equipment', 'pending_equipment', 'installation_date', 'installation_time', 'awaiting_details_confirmation'}
             workflow = {k: (workflow[k][:200] if isinstance(workflow[k], str) else workflow[k]) for k in allowed_status if k in workflow and isinstance(workflow[k], (str, bool))}
             blocked_reply = {
                 'existing': 'В SkyNet уже есть заявка. Открыть тарифы по ней сейчас не удалось.',
@@ -425,7 +425,7 @@ async def conversation(ws: WebSocket):
             routes = workflow_routes(workflow, options) if not system_trigger else set()
             confirming_details = 'confirm_details' in routes
             if 'equipment' in routes and wants_provider_equipment(text, history):
-                reply = 'Вот варианты из каталога SkyNet. Чтобы добавить модель к заявке, выберите её и подтвердите цену.'
+                reply = 'Вот варианты роутеров SkyNet. Выберите подходящий, и я уточню цену перед добавлением в заявку.'
                 await send('assistant.text.final', request_id=request_id, text=reply)
                 await offer_router_options(selected_tariff, request_id)
                 if data.get('voice'):
@@ -620,6 +620,18 @@ async def conversation(ws: WebSocket):
             if not complete and route:
                 complete = 'Уточните, какой вариант вы имеете в виду.'
             if routes and not router and not fuzzy_router:
+                if ('equipment' in routes and not action_filter.form_data and
+                        not action_filter.conflicting_actions and
+                        any(str(item.get('model', '')).split(' (')[0].casefold() in complete.casefold()
+                            for category in ('routers', 'mesh_systems', 'mesh_routers')
+                            for item in EQUIPMENT.get(category, []) if item.get('model'))):
+                    reply = 'Вот варианты роутеров SkyNet. Выберите подходящий, и я уточню цену перед добавлением в заявку.'
+                    await send('assistant.text.final', request_id=request_id, text=reply)
+                    await offer_router_options(selected_tariff, request_id)
+                    if data.get('voice'):
+                        await speak_status(reply, request_id)
+                    await send('state.changed', state='idle', request_id=request_id)
+                    return
                 if re.search(r'\b(?:проверяю совместимость|запустил поиск)\b', complete, re.I):
                     complete = 'Проверка роутера ещё не запущена. Назовите точную модель с наклейки.'
                 elif re.search(r'\b(?:сохраняю|записываю|открываю календарь)\b', complete, re.I):
@@ -720,5 +732,4 @@ async def conversation(ws: WebSocket):
             with contextlib.suppress(asyncio.CancelledError):
                 await response_task
         await stop_stt()
-
 

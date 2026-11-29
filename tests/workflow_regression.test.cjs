@@ -24,7 +24,7 @@ function session(saved = {}) {
     houseSelect: {value: '1'}, verifiedPhone: null, test: {hidden: false},
     tq: () => ({hidden: true, value: ''}), phoneDigits: () => null, updateButton() {}, status: {},
     root: {querySelectorAll: () => [], querySelector: () => null}, setState() {},
-    renderInstallationSlots() {}, renderEquipmentConfirmation() {}, sessionReady: Promise.resolve(),
+    renderInstallationSlots() {}, renderEquipmentConfirmation() {}, renderInstallationNext() {}, sessionReady: Promise.resolve(),
     pauseVoiceForRouterSelection() {}, handleOrderMessage: async () => false, detailsConfirmationKey: () => null,
     fieldVersions: {address: 0, phone: 0},
     workflowRules: SkyNetOrderWorkflow,
@@ -129,4 +129,27 @@ test('a semantic choice cannot replace an equipment offer changed while the mode
   await ctx.runWorkflowAction(ctx.pendingFormRequest,{route:'confirm_equipment',request_id:event.request_id});
   assert.equal(requests.length,0);
   assert.equal(ctx.orderProgress.pendingEquipment.model,mesh.model);
+});
+
+test('installation button appears after equipment is saved or skipped', async () => {
+  const nodes=[];
+  function element(tag){return {tag,children:[],appendChild(child){this.children.push(child)},addEventListener(){}}}
+  const context={
+    document:{createElement:element}, messages:{appendChild(node){nodes.push(node)}},
+    root:{querySelector(){return null},querySelectorAll(){return []}},
+    selectedInstallation:null,installationSlots:[],saveEntry(){},crypto:{randomUUID:()=> 'id'},
+    showInstallationSlots(){},busy:false,progressBusy:false,installationBusy:false,voiceMode:false,
+    orderProgress:{},saveProgress:async()=>{},renderEquipmentConfirmation(){},workflowReply:async()=>{},
+    confirmEquipment:async()=>{},proposeEquipment:async()=>{}
+  };
+  vm.createContext(context);
+  const start=source.indexOf('  function renderEquipmentOptions(');
+  const end=source.indexOf('  function pauseVoiceForRouterSelection(',start);
+  vm.runInContext(source.slice(start,end),context);
+  context.renderEquipmentOptions([cudy],false);
+  assert.equal(nodes.some(node=>node.textContent==='Выбрать время подключения'),false);
+  const skip=nodes.find(node=>node.textContent==='Продолжить без роутера SkyNet');
+  assert.ok(skip);
+  await skip.onclick();
+  assert.equal(nodes.filter(node=>node.textContent==='Выбрать время подключения').length,1);
 });

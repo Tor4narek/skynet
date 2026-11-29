@@ -67,7 +67,7 @@
       phone_verified:orderStatus==='created'||!!verifiedPhone&&verifiedPhone===phoneDigits(),
       sms_pending:smsPending,order_status:orderStatus,tariff_status:tariffStatus,selected_tariff_id:selectedTariffId,
       awaiting_details_confirmation:!!detailsConfirmationKey(),
-      form_address:tq('#order-address').value.slice(0,200),form_phone:tq('#order-phone').value.slice(0,40),
+      form_address:tq('#order-address').value.slice(0,200),form_flat:tq('#order-flat').value.slice(0,40),form_phone:tq('#order-phone').value.slice(0,40),
       saved_tariff:orderProgress.savedTariff?.title||'',saved_equipment:orderProgress.savedEquipment?.model||'',
       pending_equipment:orderProgress.pendingEquipment?.model||'',
       installation_date:selectedInstallation?.date||'',installation_time:selectedInstallation?.time||'',
@@ -108,6 +108,7 @@
         orderStatus=state.orderStatus==='pending'?'unknown':state.orderStatus;
       }
       if(typeof state.tariffStatus==='string'&&!orderInFlight)tariffStatus=state.tariffStatus==='loading'?'error':state.tariffStatus;
+      if(typeof state.flat==='string'&&root.activeElement!==tq('#order-flat'))tq('#order-flat').value=state.flat;
       if(typeof state.phone==='string'&&root.activeElement!==tq('#order-phone')){tq('#order-phone').value=state.phone;autoPhone=state.phone;capturedPhone=state.phone}
       if(typeof state.address==='string'&&root.activeElement!==tq('#order-address')){tq('#order-address').value=state.address;autoAddress=state.address;capturedAddress=state.address}
       if(state.houseId&&state.houseLabel)houseSelect.replaceChildren(new Option(state.houseLabel,state.houseId,true,true));
@@ -118,6 +119,7 @@
         else if(entry.kind==='tariff')renderTariffCard(entry.tariffId,entry.primary??(!state.recommendedTariffId||String(entry.tariffId)===state.recommendedTariffId));
         else if(entry.kind==='tariff_options')renderTariffOptions(entry.tariffIds,false);
         else if(entry.kind==='sources')renderRouterSources(entry.sources);
+        else if(entry.kind==='installation_next')renderInstallationNext(false);
         else if(entry.kind==='equipment_options'&&orderProgress.equipmentOptions?.length){
           const active=orderProgress.equipmentOptions;
           if(entry.items?.length===active.length&&entry.items.every((item,index)=>item.model===active[index].model&&item.price_rub===active[index].price_rub))renderEquipmentOptions(active,false);
@@ -196,6 +198,13 @@
       && tq('.code-area').hidden && !orderInFlight){
       const versions={};
       if(typeof e.fields.address==='string' && e.fields.address.trim()){capturedAddress=e.fields.address.trim().slice(0,200);versions.address=pendingFormRequest.address}
+      if(typeof e.fields.flat==='string'&&pendingFormRequest.address===fieldVersions.address){
+        const flat=e.fields.flat.trim();
+        if(/^[\dа-яa-z/-]{1,20}$/i.test(flat)){
+          const field=tq('#order-flat');
+          if(field.value!==flat){field.value=flat;field.dispatchEvent(new Event('input',{bubbles:true}))}
+        }
+      }
       if(typeof e.fields.phone==='string'){
         const phone=formatPhone(e.fields.phone);
         if(phone){capturedPhone=phone;versions.phone=pendingFormRequest.phone}
@@ -334,7 +343,7 @@
       selectedTariffId=id;
       await saveProgress({savedTariff:{id,title},pendingEquipment:null,equipmentOptions:[],slots:[]},{selectedTariffId});
       installationSlots=[];pendingRouterChoices=null;
-      root.querySelectorAll('.equipment-card,.equipment-next,.installation-card').forEach(card=>card.remove());
+      root.querySelectorAll('.equipment-card,.equipment-next,.installation-card,.installation-next').forEach(card=>card.remove());
       await workflowReply('В заявке выбран «'+title+'». '+routerNextQuestion(),speak);
     }catch(error){await workflowReply('Не удалось сохранить тариф. Попробуйте выбрать его ещё раз.',speak)}
     finally{progressBusy=false;setState('idle')}
@@ -362,6 +371,7 @@
       const response=await api(path+'/timetable');
       installationSlots=flattenInstallationSlots(response.data);
       if(!installationSlots.length){await saveProgress({slots:[]});root.querySelector('.installation-card')?.remove();await workflowReply('Сейчас свободных интервалов подключения нет. Можно проверить позже.');return false}
+      root.querySelector('.installation-next')?.remove();
       pendingRouterChoices=null;
       await saveProgress({pendingEquipment:null,slots:installationSlots});
       renderEquipmentConfirmation();
@@ -505,6 +515,7 @@
     await saveProgress({pendingEquipment:null});
     renderEquipmentConfirmation();
     await workflowReply('Роутер не добавлен. Можно выбрать время подключения.');
+    renderInstallationNext();
   }
   async function checkRouterCandidate(candidate,voice){
     pendingRouterChoices?.panel.querySelectorAll('button').forEach(button=>button.disabled=true);
@@ -513,6 +524,7 @@
   }
   async function proposeEquipment(item){
     await saveProgress({pendingEquipment:item});
+    root.querySelector('.installation-next')?.remove();
     root.querySelector('.equipment-confirmation')?.remove();
     await workflowReply('Добавить в заявку '+item.model+' за '+item.price_rub+' ₽? Скажите «да» или «нет».');
     renderEquipmentConfirmation();
@@ -557,11 +569,13 @@
       await api(path,'PATCH',{devices_price_list:[device]});
       await saveProgress({pendingEquipment:null,savedEquipment:{...item,id:device.id}});
       await workflowReply('В заявку добавлен '+item.model+' за '+item.price_rub+' ₽. Можно выбрать время подключения.');
+      renderInstallationNext();
     }catch(error){await workflowReply('Не удалось подтвердить добавление роутера. Скажите «добавляй», чтобы повторить, или перейдите к выбору времени.')}
     finally{progressBusy=false;setState('idle')}
   }
   function renderEquipmentOptions(items,persist=true){
     if(!Array.isArray(items)||!items.length)return;
+    root.querySelector('.installation-next')?.remove();
     root.querySelectorAll('.equipment-card,.equipment-next').forEach(card=>card.remove());
     for(const item of items.slice(0,2)){
       if(!item||typeof item.model!=='string')continue;
@@ -576,8 +590,25 @@
       }
       messages.appendChild(card);
     }
-    const next=document.createElement('button');next.type='button';next.className='action equipment-next';next.textContent='Выбрать время подключения';next.onclick=showInstallationSlots;messages.appendChild(next);
+    const skip=document.createElement('button');skip.type='button';skip.className='action equipment-next';skip.textContent='Продолжить без роутера SkyNet';
+    skip.onclick=async()=>{
+      if(busy||progressBusy||installationBusy)return;
+      await saveProgress({pendingEquipment:null});
+      renderEquipmentConfirmation();
+      await workflowReply('Продолжим без роутера SkyNet. Можно выбрать время подключения.');
+      renderInstallationNext();
+    };
+    messages.appendChild(skip);
     if(persist)saveEntry({id:crypto.randomUUID(),kind:'equipment_options',items});
+  }
+  function renderInstallationNext(persist=true){
+    if(root.querySelector('.installation-next')||selectedInstallation||installationSlots.length)return;
+    const button=document.createElement('button');
+    button.type='button';button.className='action installation-next';
+    button.textContent='Выбрать время подключения';
+    button.onclick=showInstallationSlots;
+    messages.appendChild(button);
+    if(persist)saveEntry({id:crypto.randomUUID(),kind:'installation_next'});
   }
   function pauseVoiceForRouterSelection(){if(recording||awaitingSpeech){discardAudioInput=true;if(recording)stopRecording(true);if(liveTranscript)liveTranscript.remove();liveTranscript=null;recognized=[];partial=''}}
   function renderRouterCandidates(brand,candidates){
@@ -605,7 +636,7 @@
   test.innerHTML = `<style>
     .test-order{padding:14px;border:1px solid #dbe6dc;border-radius:16px;margin:12px 0;background:#f9fcf9;color:#1e2b20;font:13px system-ui;line-height:1.45}
     .test-order h3{font-size:15px;margin:0 0 8px}.test-order p{margin:8px 0}.test-order label{display:block;margin:10px 0 4px;font-weight:650}.test-order input,.test-order select{width:100%;padding:9px;border:1px solid #b8c8bb;border-radius:9px;font:inherit;background:white;color:#17251a}.test-order button{padding:9px 12px;border:0;border-radius:9px;background:#278a48;color:white;font:inherit;font-weight:650;cursor:pointer;margin:8px 0}.test-order button:disabled{opacity:.5;cursor:not-allowed}.test-order [hidden]{display:none}.address-suggestions{max-height:180px;overflow:auto;background:#fff;border:1px solid #b8c8bb;border-radius:9px;margin-top:4px}.address-suggestions button{display:block;width:100%;text-align:left;background:white;color:#1e2b20;border-radius:0;margin:0;padding:9px 10px;font-weight:400}.address-suggestions button:hover,.address-suggestions button:focus{background:#eaf5eb}.test-order .warning{color:#684814}.test-order pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:#eef3ee;padding:10px;border-radius:8px}.test-order a{color:#186e36}
-  </style><div class="test-order"><h3>Данные для подключения</h3><label for="order-address">Улица и дом</label><input id="order-address" autocomplete="off" placeholder="Например, Репищева 20" aria-autocomplete="list" aria-controls="address-suggestions" aria-expanded="false"><div id="address-suggestions" class="address-suggestions" role="listbox" hidden></div><select id="order-house" hidden aria-label="Выбранный дом"><option value="">Адрес не выбран</option></select><label for="order-phone">Ваш телефон</label><input id="order-phone" type="tel" autocomplete="tel" placeholder="+7 999 123-45-67"><button type="button" class="send-code" hidden>Подтвердить телефон</button><div class="code-area" hidden><label for="order-code">Код из SMS</label><input id="order-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button type="button" class="verify-code">Проверить код</button></div><p class="order-status" role="status">Введите адрес и выберите дом.</p><button type="button" class="create-order" hidden disabled>Создать реальную заявку</button></div>`;
+  </style><div class="test-order"><h3>Данные для подключения</h3><label for="order-address">Улица и дом</label><input id="order-address" autocomplete="off" placeholder="Например, Репищева 20" aria-autocomplete="list" aria-controls="address-suggestions" aria-expanded="false"><div id="address-suggestions" class="address-suggestions" role="listbox" hidden></div><select id="order-house" hidden aria-label="Выбранный дом"><option value="">Адрес не выбран</option></select><label for="order-flat">Квартира</label><input id="order-flat" autocomplete="off" placeholder="Номер квартиры"><label for="order-phone">Ваш телефон</label><input id="order-phone" type="tel" autocomplete="tel" placeholder="+7 999 123-45-67"><button type="button" class="send-code" hidden>Подтвердить телефон</button><div class="code-area" hidden><label for="order-code">Код из SMS</label><input id="order-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button type="button" class="verify-code">Проверить код</button></div><p class="order-status" role="status">Введите адрес и выберите дом.</p><button type="button" class="create-order" hidden disabled>Создать реальную заявку</button></div>`;
   test.hidden=true;
   const confirmDetails=document.createElement('button');confirmDetails.type='button';confirmDetails.className='confirm-details';confirmDetails.textContent='Подтвердить';test.querySelector('.test-order').appendChild(confirmDetails);
   confirmDetails.onclick=async()=>{
@@ -732,6 +763,11 @@
       }
       return true;
     }
+    if(/^(?:подтверждаю|подтверждаю заявку|да,? подтверждаю|все верно)$/.test(normalized)&&detailsConfirmationKey()){
+      voiceNode?.remove();message(text,true);input.value='';
+      await confirmDetailsForm();
+      return true;
+    }
     if(orderStatus==='not_created'&&!smsRequestInFlight&&!orderInFlight){
       const phone=phoneDigits(), suffix=phone&&!text.includes('?')?correctedPhoneSuffix(normalized):'';
       if(suffix){
@@ -799,15 +835,24 @@
     const confirm=tq('.confirm-details');if(confirm){confirm.hidden=orderStatus!=='not_created'||orderInFlight||!!(orderConsent&&orderConsent===house+':'+validPhone);confirm.disabled=!house||!validPhone||rejectedDetails===house+':'+validPhone;}
     if(house&&validPhone&&orderStatus==='not_created'){
       const signature=house+':'+validPhone;
-      if(announcedConsent!==signature&&rejectedDetails!==signature){announcedConsent=signature;message('Проверьте адрес: '+(houseSelect.selectedOptions[0]?.textContent||tq('#order-address').value)+' и телефон: '+tq('#order-phone').value+'. Чтобы создать реальную заявку, скажите или напишите «подтверждаю заявку». ');}
+      if(announcedConsent!==signature&&rejectedDetails!==signature){announcedConsent=signature;message('Проверьте адрес: '+(houseSelect.selectedOptions[0]?.textContent||tq('#order-address').value)+(tq('#order-flat').value?', квартира '+tq('#order-flat').value:'')+' и телефон: '+tq('#order-phone').value+'. Чтобы создать реальную заявку, скажите или напишите «подтверждаю заявку». ');}
     }}
+  tq('#order-flat').addEventListener('input',()=>{fieldVersions.address++;savePatch({flat:tq('#order-flat').value});orderConsent=null;announcedConsent='';updateButton()});
   tq('#order-phone').addEventListener('blur',()=>{const field=tq('#order-phone'), formatted=formatPhone(field.value);if(formatted){field.value=formatted;autoPhone=formatted}else if(field.value.trim()){status.textContent='Введите полный номер телефона: +7 (___) ___-__-__.'}});
   tq('#order-phone').addEventListener('input',e=>{if(e.isTrusted)fieldVersions.phone++;savePatch({phone:tq('#order-phone').value});orderConsent=null;announcedConsent='';verifiedPhone=null;selectedPhone=null;tq('.code-area').hidden=true;updateButton()});tq('#order-house').addEventListener('change',updateButton);
   let addressTimer, addressVersion=0, addressLoad=null;
   const addressInput=tq('#order-address'), suggestions=tq('#address-suggestions'), houseSelect=tq('#order-house');
   function closeSuggestions(){suggestions.hidden=true;addressInput.setAttribute('aria-expanded','false')}
   async function findAddresses(version){try{
-    const entered=addressInput.value.trim();if(entered.length<3){closeSuggestions();status.textContent='Введите улицу и номер дома.';return}
+    let entered=addressInput.value.trim();if(entered.length<3){closeSuggestions();status.textContent='Введите улицу и номер дома.';return}
+    const flatMatch=entered.match(/(?:^|[\s,])(?:квартира|квартиру|кв\.?)[\s.:]*(\d+[а-яa-z]?)\s*$/i);
+    if(flatMatch){
+      const flat=tq('#order-flat');
+      if(flat.value!==flatMatch[1]){flat.value=flatMatch[1];flat.dispatchEvent(new Event('input',{bubbles:true}))}
+      entered=entered.slice(0,flatMatch.index).replace(/[\s,]+$/,'');
+      addressInput.value=entered;autoAddress=entered;capturedAddress=entered;
+      savePatch({address:entered});
+    }
     status.textContent='Ищем адрес…';
     if(!addressCache){if(!addressLoad)addressLoad=fetch('https://skynet.ru/data/addresses.json',{credentials:'include'}).then(r=>{if(!r.ok)throw new Error('Не удалось загрузить базу адресов');return r.json()}).catch(e=>{addressLoad=null;throw e});addressCache=await addressLoad}
     if(version!==addressVersion)return;
@@ -877,6 +922,12 @@
       }
       orderStatus='created';tariffStatus='loading';status.textContent='Подбираю тарифы для вас…';
       if(typeof sessionStorage!=='undefined')await savePatch({orderStatus,tariffStatus,orderReference});
+      const flat=tq('#order-flat').value.trim();
+      if(flat){
+        if(r.order_exists)message('Для существующей заявки номер квартиры нужно уточнить у SkyNet.');
+        else try{await api('/orders/'+encodeURIComponent(token),'PATCH',{flat})}
+        catch(error){message('Заявка создана, но квартиру сохранить не удалось. Уточните её при связи со SkyNet.');}
+      }
       const response=await api('/orders/'+encodeURIComponent(token)+'/tarifs');
       if(!response.data||typeof response.data!=='object')throw new Error('SkyNet не вернул список тарифов');
       const records=Object.values(response.data).filter(item=>item&&typeof item==='object'&&item.id);
@@ -898,7 +949,7 @@
   `;root.appendChild(debugStyle);
   const debug=document.createElement('aside');debug.innerHTML=`<button class="designer-toggle" type="button" aria-expanded="false"><img alt="" src="${chrome.runtime.getURL('icons/settings.svg')}"> Для дизайнера</button><div class="designer-panel" hidden><h3>Панель дизайнера</h3><p>Тестовые состояния маскота и подсказки. Данные не отправляются.</p><div class="designer-status">Состояние: ожидание</div><div class="designer-grid"><button data-debug="idle">Ожидание</button><button data-debug="greeting">Приветствие</button><button data-debug="listening">Слушает</button><button data-debug="speaking">Говорит</button><button data-debug="thinking">Думает</button><button data-debug="presenting">Результат</button><button data-debug="question">Уточнение</button><button data-debug="error">Ошибка</button></div><p>Проверить интерфейс:</p><div class="designer-grid"><button data-demo="chat">Открыть чат</button><button data-demo="voice">Голос</button><button data-demo="phone">Подсказка: телефон</button><button data-demo="tariff">Подсказка: тарифы</button><button data-demo="details">Подсказка: подробнее</button><button data-demo="reset">Сбросить скрытие</button></div></div>`;root.appendChild(debug);
   const toggle=debug.querySelector('.designer-toggle'),panel=debug.querySelector('.designer-panel');toggle.onclick=()=>{panel.hidden=!panel.hidden;toggle.setAttribute('aria-expanded',String(!panel.hidden))};
-  const resetContext=document.createElement('button');resetContext.type='button';resetContext.textContent='Сбросить контекст сессии';resetContext.addEventListener('click',async()=>{if(busy||progressBusy||installationBusy||orderInFlight||smsRequestInFlight||smsVerificationInFlight)return;resetContext.disabled=true;try{const result=await sessionCall({type:'session.reset'});if(!result?.reset)throw new Error('reset failed');history.length=0;tariffs=[];selectedTariffId='';recommendedTariffId='';capturedAddress='';capturedPhone='';autoAddress='';autoPhone='';orderStatus='not_created';tariffStatus='not_requested';verifiedPhone=null;selectedPhone=null;orderConsent=null;announcedConsent='';rejectedDetails=null;orderInFlight=false;orderProgress={};workflowSpeechId=null;orderToken='';orderReference='';sessionStorage.removeItem('skynetOrderToken');sessionStorage.removeItem('skynetOrderReference');selectedInstallation=null;installationSlots=[];pendingRouterChoices=null;activeRequestId=null;pendingFormRequest=null;renderedTariffIds.clear();exitVoice();test.hidden=true;smsBlock.hidden=true;addressInput.value='';tq('#order-phone').value='';houseSelect.replaceChildren(new Option('Адрес не выбран',''));q('.code-area').hidden=true;messages.replaceChildren();q('.body > .msg').textContent='Привет! Расскажите, как вы пользуетесь интернетом.';debug.querySelector('.designer-status').textContent='Контекст сессии сброшен'}catch{debug.querySelector('.designer-status').textContent='Не удалось сбросить контекст'}finally{resetContext.disabled=false}});panel.appendChild(resetContext);
+  const resetContext=document.createElement('button');resetContext.type='button';resetContext.textContent='Сбросить контекст сессии';resetContext.addEventListener('click',async()=>{if(busy||progressBusy||installationBusy||orderInFlight||smsRequestInFlight||smsVerificationInFlight)return;resetContext.disabled=true;try{const result=await sessionCall({type:'session.reset'});if(!result?.reset)throw new Error('reset failed');history.length=0;tariffs=[];selectedTariffId='';recommendedTariffId='';capturedAddress='';capturedPhone='';autoAddress='';autoPhone='';orderStatus='not_created';tariffStatus='not_requested';verifiedPhone=null;selectedPhone=null;orderConsent=null;announcedConsent='';rejectedDetails=null;orderInFlight=false;orderProgress={};workflowSpeechId=null;orderToken='';orderReference='';sessionStorage.removeItem('skynetOrderToken');sessionStorage.removeItem('skynetOrderReference');selectedInstallation=null;installationSlots=[];pendingRouterChoices=null;activeRequestId=null;pendingFormRequest=null;renderedTariffIds.clear();exitVoice();test.hidden=true;smsBlock.hidden=true;addressInput.value='';tq('#order-flat').value='';tq('#order-phone').value='';houseSelect.replaceChildren(new Option('Адрес не выбран',''));q('.code-area').hidden=true;messages.replaceChildren();q('.body > .msg').textContent='Привет! Расскажите, как вы пользуетесь интернетом.';debug.querySelector('.designer-status').textContent='Контекст сессии сброшен'}catch{debug.querySelector('.designer-status').textContent='Не удалось сбросить контекст'}finally{resetContext.disabled=false}});panel.appendChild(resetContext);
   debug.querySelectorAll('[data-debug]').forEach(button=>button.onclick=()=>{state=button.dataset.debug;frame=0;render();debug.querySelector('.designer-status').textContent='Состояние: '+button.textContent});
   debug.querySelectorAll('[data-demo]').forEach(button=>button.onclick=()=>{const action=button.dataset.demo;if(action==='chat')openChat();else if(action==='voice')openVoice();else if(action==='reset'){dismissed=false;sessionStorage.removeItem('skynetMascotDismissed');sessionStorage.removeItem('skynetMascotTariffsSeen');debug.querySelector('.designer-status').textContent='Скрытие подсказок сброшено'}else{dismissed=false;widget.classList.remove('open');if(action==='phone')invite('Нужна помощь с тарифом?','Можете спросить здесь или голосом.');if(action==='tariff')invite('Не знаете, какая скорость нужна?','Помогу подобрать интернет для вашего дома.');if(action==='details')invite('Проверим этот тариф?','Узнаем, доступен ли он в вашем доме.')}});
 
@@ -912,5 +963,4 @@
   sessionReady=sessionCall({type:'session.get'}).then(result=>applySession(result?.state));
   if(!findTariffs()){const watcher=new MutationObserver(()=>{if(findTariffs())watcher.disconnect()});watcher.observe(document.body,{childList:true,subtree:true});setTimeout(()=>watcher.disconnect(),15000)}
 })();
-
 

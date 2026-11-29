@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const source=fs.readFileSync('skynet-mascot-extension/content.js','utf8');
 function environment() {
   const elements={};
-  for(const name of ['#order-phone','#order-house','#order-code','.code-area','.verify-code','.create-order']) elements[name]={value:'',hidden:false,onclick:null};
+  for(const name of ['#order-phone','#order-house','#order-code','#order-flat','.code-area','.verify-code','.create-order']) elements[name]={value:'',hidden:false,onclick:null};
   elements['#order-phone'].value='8 (999) 123-45-67'; elements['#order-house'].value='42'; elements['#order-code'].value='123456';
   const calls=[]; const context={tq:n=>elements[n], status:{textContent:''},selectedPhone:'9991234567',verifiedPhone:null,smsVerificationInFlight:false,orderConsent:'42:9991234567',houseSelect:elements['#order-house'],phoneDigits:()=> '9991234567',api:async()=>({data:{result:'verified'}}),updateButton(){},message(){},calls};
   elements['.create-order'].onclick=async()=>{calls.push('create')};
@@ -81,6 +81,20 @@ test('typing the sixth SMS digit completes the local flow even if the button is 
 test('confirmed order submits when phone already verified',async()=>{
  const {context,requests,confirmation}=fullFlow({sms:false}); await confirmation();
  assert.equal(requests.filter(r=>r.path==='/orders').length,1);
+});
+test('apartment is sent with the created order before loading tariffs',async()=>{
+ const {context,elements,requests,confirmation}=fullFlow({sms:false});
+ elements['#order-flat'].value='214';
+ const original=context.api;
+ context.api=async(path,method,payload)=>{
+   if(method==='PATCH'){requests.push({path,method,payload});return {}}
+   return original(path,method,payload);
+ };
+ await confirmation();
+ const patch=requests.find(r=>r.method==='PATCH');
+ assert.equal(patch.path,'/orders/temporary');
+ assert.equal(patch.payload.flat,'214');
+ assert.ok(requests.indexOf(patch)<requests.findIndex(r=>r.path.endsWith('/tarifs')));
 });
 test('an existing order without a token reports once and never sends a second order or tariff request',async()=>{
  const {context,requests,replies,confirmation}=fullFlow({sms:false,order:{order_exists:true,order_id:7}});
