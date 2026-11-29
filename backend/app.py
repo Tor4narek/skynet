@@ -157,7 +157,7 @@ def workflow_routes(workflow, options=None):
         stage = workflow.get('stage')
         if stage not in ('installation', 'equipment_confirmation'):
             routes.update(('equipment', 'decline_provider_router', 'check_own_router'))
-        if stage in ('equipment', 'equipment_confirmation') and options.get('equipment'):
+        if stage in ('equipment', 'equipment_confirmation', 'installation_saved') and options.get('equipment'):
             routes.add('select_equipment')
         if stage == 'equipment_confirmation' and options.get('pending_equipment'):
             routes.update(('confirm_equipment', 'decline_equipment'))
@@ -213,6 +213,20 @@ def wants_installation_schedule(text):
         r'|(?:покажи|открой|предложи|дай).{0,24}(?:даты|расписание|календарь|слоты)',
         text,
     ))
+
+
+def wants_provider_equipment(text, history):
+    query = text.casefold().replace('ё', 'е')
+    if re.search(r'\b(?:не нужен|не покуп|не предлаг|без роутера|свой роутер остав)', query):
+        return False
+    previous = next((entry.get('content', '') for entry in reversed(history)
+                     if isinstance(entry, dict) and entry.get('role') == 'assistant'), '')
+    equipment = bool(re.search(r'роутер|оборудован|маршрутизатор', query))
+    provider = bool(re.search(r'скай\s*н[еэ]т|skynet|у вас|ваш', query))
+    intent = bool(re.search(r'куп|нуж|хочу|подбер|предлож|покаж|откр|вариант|како[ей]', query))
+    contextual = bool(re.search(r'роутер|оборудован|маршрутизатор', previous, re.I))
+    return intent and ((equipment and provider) or (provider and contextual) or
+                       (equipment and re.search(r'вариант|како[ей]|предлож|покаж', query)))
 
 
 def explicit_router_check(workflow, text, history):
@@ -410,6 +424,14 @@ async def conversation(ws: WebSocket):
             options = workflow_options(data.get('options'))
             routes = workflow_routes(workflow, options) if not system_trigger else set()
             confirming_details = 'confirm_details' in routes
+            if 'equipment' in routes and wants_provider_equipment(text, history):
+                reply = 'Вот варианты из каталога SkyNet. Чтобы добавить модель к заявке, выберите её и подтвердите цену.'
+                await send('assistant.text.final', request_id=request_id, text=reply)
+                await offer_router_options(selected_tariff, request_id)
+                if data.get('voice'):
+                    await speak_status(reply, request_id)
+                await send('state.changed', state='idle', request_id=request_id)
+                return
             if 'installation' in routes and not options.get('slot') and wants_installation_schedule(text):
                 await send('ui.action', action='workflow_route', route='installation', request_id=request_id)
                 await send('state.changed', state='idle', request_id=request_id)
@@ -698,4 +720,5 @@ async def conversation(ws: WebSocket):
             with contextlib.suppress(asyncio.CancelledError):
                 await response_task
         await stop_stt()
+
 

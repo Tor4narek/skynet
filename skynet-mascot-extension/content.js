@@ -185,7 +185,7 @@
       return;
     }
     if(e.type==='ui.action' && e.action==='recommend_tariff'){renderTariffCard(e.tariff_id);}
-    if(e.type==='ui.action' && e.action==='offer_equipment'&&!selectedInstallation&&!orderProgress.savedEquipment){
+    if(e.type==='ui.action' && e.action==='offer_equipment'){
       saveProgress({equipmentOptions:e.items});
       renderEquipmentOptions(e.items);
     }
@@ -912,4 +912,5 @@
   sessionReady=sessionCall({type:'session.get'}).then(result=>applySession(result?.state));
   if(!findTariffs()){const watcher=new MutationObserver(()=>{if(findTariffs())watcher.disconnect()});watcher.observe(document.body,{childList:true,subtree:true});setTimeout(()=>watcher.disconnect(),15000)}
 })();
+
 
