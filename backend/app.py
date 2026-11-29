@@ -156,7 +156,9 @@ def workflow_routes(workflow, options=None):
         routes.update(('installation', 'delivery'))
         stage = workflow.get('stage')
         if stage not in ('installation', 'equipment_confirmation'):
-            routes.update(('equipment', 'decline_provider_router', 'check_own_router'))
+            routes.update(('decline_provider_router', 'check_own_router'))
+            if not workflow.get('saved_equipment'):
+                routes.add('equipment')
         if stage in ('equipment', 'equipment_confirmation', 'installation_saved') and options.get('equipment'):
             routes.add('select_equipment')
         if stage == 'equipment_confirmation' and options.get('pending_equipment'):
@@ -229,6 +231,58 @@ def wants_provider_equipment(text, history):
                        or (equipment and re.search(r'вариант|како[ей]|предлож|покаж', query)))
 
 
+def wants_skip_provider_router(text):
+    query = text.casefold().replace('ё', 'е')
+    return bool(re.search(r'\b(?:без\s+(?:роутера|оборудования)|свой\s+роутер|остав(?:лю|им)\s+(?:свой\s+)?роутер|не\s+(?:нужен|надо|хочу)\s+(?:мне\s+)?роутер|не\s+буду\s+покупать\s+роутер)\b', query))
+
+
+def equipment_comparison(options):
+    lines = []
+    for item in options[:3]:
+        model = str(item.get('model') or 'Роутер')
+        price = item.get('price')
+        wan = item.get('wan_gbps')
+        details = [f'{price} ₽' if isinstance(price, (int, float)) else 'цена уточняется',
+                   f'WAN до {wan} Гбит/с' if isinstance(wan, (int, float)) else 'скорость WAN в каталоге не указана']
+        lines.append(f'{model}: ' + ', '.join(details) + '.')
+    return 'Отличаются они так: ' + ' '.join(lines)
+
+
+def selected_equipment_from_speech(text, options):
+    query = text.casefold().replace('ё', 'е')
+    if re.search(r'\?|сколько|цена|стоим|не хочу|не надо|не выбира|сравн|отлич|чем|какой лучше|какой дешевле', query):
+        return None
+    ordinal = re.fullmatch(r'\s*(?:(?:давай|хочу|беру|выбираю|возьму)\s+)?(первый|второй|1|2)(?:\s+(?:роутер|вариант))?[.! ]*', query)
+    if ordinal and len(options) > 1:
+        return 0 if ordinal[1] in ('первый', '1') else 1
+    compact = re.sub(r'[^a-zа-я0-9]+', '', query)
+    candidates = []
+    for index, item in enumerate(options):
+        name = str(item.get('model', ''))
+        model = re.search(r'\b(WR|M)\s*(\d{3,5})\b', name, re.I)
+        if not model:
+            continue
+        prefix, number = model[1].upper(), model[2]
+        number_spoken = number in compact or (number == '3000' and 'тритысячи' in compact)
+        prefix_spoken = (prefix == 'WR' and bool(re.search(r'wr|виар|виэр|дабл\s*ю\s*(?:эр|ар|а)|в\s*эр', query))) or (
+            prefix == 'M' and bool(re.search(r'\b(?:м|эм|m)\b', query)))
+        if number_spoken and prefix_spoken:
+            candidates.append(index)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def selected_displayed_tariff(text, options):
+    choice = re.fullmatch(
+        r'\s*(?:(?:хочу|беру|выбираю|давай|возьму)\s+)?(первый|второй|1|2)(?:\s+(?:тариф|вариант))?[.! ]*',
+        text.casefold().replace('ё', 'е'),
+    )
+    if not choice:
+        return None
+    shown = [index for index, item in enumerate(options) if item.get('shown') is True]
+    position = 0 if choice[1] in ('первый', '1') else 1
+    return shown[position] if position < len(shown) else None
+
+
 def explicit_router_check(workflow, text, history):
     if workflow.get('stage') not in ('router', 'router_candidate'):
         return None
@@ -256,12 +310,16 @@ def tariff_recommendation(tariffs, ids):
         speed = item.get('speed_mbits') or item.get('speed_mbps')
         amount = next((item[k] for k in ('price_period_rub', 'price_month', 'price') if item.get(k) not in (None, '')), None)
         period = item.get('period_days') or item.get('period')
-        if not str(period).isdigit():
+        period_match = re.fullmatch(r'(\d+)([dmy])?', str(period or ''), re.I)
+        if period_match:
+            suffix = {'d': 'дн.', 'm': 'мес.', 'y': 'г.'}[(period_match.group(2) or 'd').lower()]
+            period = f'{period_match.group(1)} {suffix}'
+        else:
             match = re.search(r'(\d+)\s*дн', str(name), re.I)
-            period = match[1] if match else None
+            period = f'{match[1]} дн.' if match else None
         detail = f', до {speed} Мбит/с' if speed else ''
         if amount is not None:
-            detail += f', {amount} ₽' + (f' за {period} дн.' if period else ', период оплаты уточняется')
+            detail += f', {amount} ₽' + (f' за {period}' if period else ', период оплаты уточняется')
         extra = item.get('price_add')
         if str(extra or '').replace('.', '', 1).isdigit() and float(extra) > 0:
             detail = detail.rstrip('.') + f', доплата {extra} ₽'
@@ -423,8 +481,29 @@ async def conversation(ws: WebSocket):
             )
             options = workflow_options(data.get('options'))
             routes = workflow_routes(workflow, options) if not system_trigger else set()
+            if routes and wants_skip_provider_router(text):
+                routes.add('decline_provider_router')
             confirming_details = 'confirm_details' in routes
-            if 'equipment' in routes and wants_provider_equipment(text, history):
+            if 'select_tariff' in routes and not workflow.get('selected_tariff_id'):
+                index = selected_displayed_tariff(text, options.get('tariff', []))
+                if index is not None:
+                    await send('ui.action', action='workflow_route', route='select_tariff', index=index, request_id=request_id)
+                    await send('state.changed', state='idle', request_id=request_id)
+                    return
+            if 'select_equipment' in routes:
+                index = selected_equipment_from_speech(text, options.get('equipment', []))
+                if index is not None:
+                    await send('ui.action', action='workflow_route', route='select_equipment', index=index, request_id=request_id)
+                    await send('state.changed', state='idle', request_id=request_id)
+                    return
+            if workflow.get('stage') == 'equipment' and options.get('equipment') and re.search(r'отлич|чем|сравн|какой лучше|какой дешевле', text, re.I):
+                reply = equipment_comparison(options['equipment'])
+                await send('assistant.text.final', request_id=request_id, text=reply)
+                if data.get('voice'):
+                    await speak_status(reply, request_id)
+                await send('state.changed', state='idle', request_id=request_id)
+                return
+            if 'equipment' in routes and not options.get('equipment') and wants_provider_equipment(text, history):
                 reply = 'Вот варианты роутеров SkyNet. Выберите подходящий, и я уточню цену перед добавлением в заявку.'
                 await send('assistant.text.final', request_id=request_id, text=reply)
                 await offer_router_options(selected_tariff, request_id)
@@ -589,6 +668,8 @@ async def conversation(ws: WebSocket):
             complete = ''.join(parts).strip()
             route = action_filter.workflow_action
             index = action_filter.workflow_index
+            if route == 'equipment' and options.get('equipment') and not complete:
+                complete = 'Варианты роутеров уже показаны выше. Назовите модель или её номер.'
             choice_list = options.get(WORKFLOW_CHOICES.get(route), [])
             valid_choice = route not in WORKFLOW_CHOICES or (index is not None and 0 <= index < len(choice_list))
             if route == 'check_own_router':
@@ -596,6 +677,7 @@ async def conversation(ws: WebSocket):
                     'Мой роутер ' + action_filter.router_model, [], router_context=True
                 ))
             if (route in routes and valid_choice and not action_filter.conflicting_actions
+                    and not (route == 'equipment' and options.get('equipment'))
                     and not router and not fuzzy_router and not action_filter.form_data):
                 if route == 'check_own_router':
                     await answer({**data, 'text': 'Мой роутер ' + action_filter.router_model,
@@ -620,6 +702,8 @@ async def conversation(ws: WebSocket):
             if not complete and route:
                 complete = 'Уточните, какой вариант вы имеете в виду.'
             if routes and not router and not fuzzy_router:
+                if re.search(r'\b(?:оформляю|выбираю|подключаю)\b.{0,40}(?:тариф|скай|[тt]-\d)', complete, re.I):
+                    complete = 'Какой тариф выбираете? Назовите его или нажмите кнопку на карточке.'
                 if ('equipment' in routes and not action_filter.form_data and
                         not action_filter.conflicting_actions and
                         any(str(item.get('model', '')).split(' (')[0].casefold() in complete.casefold()
@@ -732,4 +816,5 @@ async def conversation(ws: WebSocket):
             with contextlib.suppress(asyncio.CancelledError):
                 await response_task
         await stop_stt()
+
 
