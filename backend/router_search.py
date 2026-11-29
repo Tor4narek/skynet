@@ -24,9 +24,10 @@ def detect_router(text, router_context=False):
         return None
     # Normalize the model identifier, keeping AC/AX marketing classes separate.
     text = re.sub(r'тп[ -]линк|ти пи линк', 'TP-Link', text, flags=re.I)
-    spoken = re.search(r'(?:арчер|archer)\s+(а|a|эй|си|с|c|эй икс|ax)\s+([а-яё\d ]+)', text, re.I)
+    spoken = re.search(r'(?:арчер|аркер|archer)\s+(ви\s*(?:эр|ар)|vr|а|a|эй икс|эй|си|с|c|ax)\s*([а-яё\d ]+)', text, re.I)
     if spoken:
-        letter = {'а':'A', 'a':'A', 'эй':'A', 'си':'C', 'с':'C', 'c':'C', 'эй икс':'AX', 'ax':'AX'}[spoken[1].lower()]
+        prefix = spoken[1].lower()
+        letter = 'VR' if prefix == 'vr' or prefix.startswith('ви') else {'а':'A', 'a':'A', 'эй':'A', 'си':'C', 'с':'C', 'c':'C', 'эй икс':'AX', 'ax':'AX'}[prefix]
         tokens = spoken[2].lower().split()
         values = []
         for token in tokens:
@@ -135,7 +136,7 @@ SPOKEN_LETTERS = {'а':'A','ц':'C','эй':'A','би':'B','си':'C','ди':'D',
 SPOKEN_NUMBERS = {'ноль':0,'один':1,'одна':1,'два':2,'две':2,'три':3,'четыре':4,
                   'пять':5,'шесть':6,'семь':7,'восемь':8,'девять':9,'десять':10,
                   'двадцать':20,'тридцать':30,'сорок':40,'пятьдесят':50,
-                  'шестьдесят':60,'семьдесят':70,'восемьдесят':80,'девяносто':90,'триста':300,'тысяча':1000}
+                  'шестьдесят':60,'семьдесят':70,'восемьдесят':80,'девяносто':90,'триста':300,'четыреста':400,'тысяча':1000}
 
 
 def detect_fuzzy_router(text, history):

@@ -66,7 +66,7 @@ class WorkflowRoutingTests(unittest.TestCase):
             ('У меня модель из второй карточки', '[[WORKFLOW_ACTION:select_router:2]]', 'select_router',
              {'order_status': 'created', 'stage': 'router_candidate', 'selected_tariff_id': '1'},
              {'router': [{'model': 'A64'}, {'model': 'VR400'}]}),
-            ('На наклейке тп линк арчер ви ар четыреста', '[[WORKFLOW_ACTION:check_own_router:TP-Link Archer VR400]]', 'check_own_router',
+            ('Модель я уже назвал, проверьте характеристики', '[[WORKFLOW_ACTION:check_own_router:TP-Link Archer VR400]]', None,
              {'order_status': 'created', 'stage': 'router', 'selected_tariff_id': '1'}, {}),
             ('Мне пока нужно только узнать цену', '[[WORKFLOW_ACTION:confirm_equipment]]', None,
              {'order_status': 'created', 'stage': 'equipment', 'selected_tariff_id': '1'},
@@ -82,7 +82,8 @@ class WorkflowRoutingTests(unittest.TestCase):
             with self.subTest(utterance=utterance), TestClient(app) as client:
                 with patch.dict('os.environ', {'YANDEX_API_KEY': 'mock', 'YANDEX_FOLDER_ID': 'mock',
                                                'ALLOWED_ORIGINS': 'https://skynet.ru'}):
-                    with patch('backend.app.httpx.AsyncClient', return_value=MockModel(output)):
+                    with (patch('backend.app.httpx.AsyncClient', return_value=MockModel(output)),
+                          patch('backend.app.search_router', return_value=[]) as search):
                         with client.websocket_connect('/ws', headers={'Origin': 'https://skynet.ru'}) as socket:
                             socket.receive_json()
                             socket.send_json({'type': 'text.message', 'request_id': 'test', 'text': utterance,
@@ -94,9 +95,46 @@ class WorkflowRoutingTests(unittest.TestCase):
                                 if event['type'] == 'state.changed' and event['state'] in ('idle', 'error'):
                                     break
                 self.assertEqual(next((e['route'] for e in events if 'route' in e), None), expected_route)
-                self.assertFalse(any(e['type'] == 'assistant.text.delta' for e in events))
+                if 'check_own_router' in output:
+                    search.assert_awaited_once_with('tp-link.com', 'Archer VR400', 'mock', 'mock')
+                    self.assertTrue(any(e['type'] == 'router.searching' for e in events))
+                else:
+                    self.assertFalse(any(e['type'] == 'assistant.text.delta' for e in events))
                 self.assertFalse(any('жду тарифы' in e.get('text', '') for e in events))
                 self.assertEqual(events[-1]['state'], 'idle')
+
+    def test_router_lookup_and_calendar_request_run_even_without_model_prose(self):
+        status = {'order_status': 'created', 'stage': 'router', 'selected_tariff_id': '1'}
+        cases = [
+            ('у меня роутер тп линк аркер виар четыреста', [], 'router.searching'),
+            ('проверяй', [{'role': 'user', 'content': 'мой роутер TP-Link Archer VR400'}], 'router.searching'),
+            ('не нужен мне роутер, дай время для посещения монтажника', [], 'ui.action'),
+            ('предложи даты', [], 'ui.action'),
+        ]
+        for utterance, history, expected in cases:
+            with self.subTest(utterance=utterance), TestClient(app) as client:
+                with patch.dict('os.environ', {'YANDEX_API_KEY': 'mock', 'YANDEX_FOLDER_ID': 'mock',
+                                               'ALLOWED_ORIGINS': 'https://skynet.ru'}):
+                    with (patch('backend.app.search_router', return_value=[]) as search,
+                          patch('backend.app.httpx.AsyncClient', side_effect=AssertionError('No model call expected'))):
+                        with client.websocket_connect('/ws', headers={'Origin': 'https://skynet.ru'}) as ws:
+                            ws.receive_json()
+                            ws.send_json({'type': 'text.message', 'request_id': 'flow', 'text': utterance,
+                                          'workflow': status, 'history': history})
+                            events = []
+                            while True:
+                                event = ws.receive_json()
+                                events.append(event)
+                                if event['type'] == 'state.changed' and event['state'] in ('idle', 'error'):
+                                    break
+                        chosen = next(e for e in events if e['type'] == expected)
+                        if expected == 'router.searching':
+                            self.assertEqual(chosen['model'], 'Archer VR400')
+                            search.assert_awaited_once_with('tp-link.com', 'Archer VR400', 'mock', 'mock')
+                        else:
+                            self.assertEqual(chosen['route'], 'installation')
+                            search.assert_not_awaited()
+                        self.assertEqual(events[-1]['state'], 'idle')
 
     def test_router_confirmation_does_not_capture_installation_or_equipment(self):
         history = [{'role': 'assistant', 'content': 'Проверить роутер TP-Link Archer A64?'}]

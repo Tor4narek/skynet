@@ -203,6 +203,36 @@ def router_search_context(workflow, text, history):
     return router, None if router else detect_fuzzy_router(text, prior)
 
 
+def wants_installation_schedule(text):
+    text = text.casefold().replace('ё', 'е')
+    if re.search(r'(?:не|пока не)\s+(?:открывай|показывай|нужно открывать)', text):
+        return False
+    return bool(re.search(
+        r'(?:когда|даты|расписание|календарь|слоты|врем[яени]).{0,45}(?:монтаж|монтер|мастер|подключ)'
+        r'|(?:монтаж|монтер|мастер|подключ).{0,45}(?:когда|даты|расписание|календарь|слоты|врем[яени])'
+        r'|(?:покажи|открой|предложи|дай).{0,24}(?:даты|расписание|календарь|слоты)',
+        text,
+    ))
+
+
+def explicit_router_check(workflow, text, history):
+    if workflow.get('stage') not in ('router', 'router_candidate'):
+        return None
+    if re.search(r'\bне\s+(?:провер\w*|ищ\w*|нуж\w*)', text, re.I):
+        return None
+    named = resolve_router_request(text, [], router_context=True)
+    if named:
+        return named
+    if not re.fullmatch(r'\s*(?:давай\s+)?(?:проверь|проверяй|поищи|ищи)(?:\s+(?:его|роутер|совместимость))?[.! ]*', text, re.I):
+        return None
+    for entry in reversed(history):
+        if isinstance(entry, dict) and entry.get('role') == 'user':
+            named = resolve_router_request(entry.get('content'), [], router_context=False)
+            if named:
+                return named
+    return None
+
+
 def tariff_recommendation(tariffs, ids):
     records = {str(item['id']): item for item in tariffs if isinstance(item, dict) and item.get('id') is not None}
     parts = []
@@ -380,9 +410,15 @@ async def conversation(ws: WebSocket):
             options = workflow_options(data.get('options'))
             routes = workflow_routes(workflow, options) if not system_trigger else set()
             confirming_details = 'confirm_details' in routes
+            if 'installation' in routes and not options.get('slot') and wants_installation_schedule(text):
+                await send('ui.action', action='workflow_route', route='installation', request_id=request_id)
+                await send('state.changed', state='idle', request_id=request_id)
+                return
             # Resolve references to displayed choices before looking for another router model.
             option_stage = workflow.get('order_status') == 'created'
             router, fuzzy_router = (None, None) if recommend or confirming_details or (option_stage and not system_trigger) else router_search_context(workflow, text, history)
+            if 'check_own_router' in routes:
+                router = explicit_router_check(workflow, text, history)
             router_lookup = {'status': 'not_requested'}
             await send('state.changed', state='thinking', request_id=request_id)
             if router:
@@ -539,6 +575,10 @@ async def conversation(ws: WebSocket):
                 ))
             if (route in routes and valid_choice and not action_filter.conflicting_actions
                     and not router and not fuzzy_router and not action_filter.form_data):
+                if route == 'check_own_router':
+                    await answer({**data, 'text': 'Мой роутер ' + action_filter.router_model,
+                                  'system_trigger': True, 'system_intent': 'check_router'})
+                    return
                 if route == 'equipment':
                     reply = 'Вот варианты из каталога SkyNet. Чтобы добавить модель к заявке, выберите её и подтвердите цену.'
                     await send('assistant.text.final', request_id=request_id, text=reply)
@@ -557,6 +597,11 @@ async def conversation(ws: WebSocket):
                             else 'Адрес и телефон можно подтвердить или исправить. Что хотите сделать?')
             if not complete and route:
                 complete = 'Уточните, какой вариант вы имеете в виду.'
+            if routes and not router and not fuzzy_router:
+                if re.search(r'\b(?:проверяю совместимость|запустил поиск)\b', complete, re.I):
+                    complete = 'Проверка роутера ещё не запущена. Назовите точную модель с наклейки.'
+                elif re.search(r'\b(?:сохраняю|записываю|открываю календарь)\b', complete, re.I):
+                    complete = 'Время монтажа пока не изменилось. Выберите доступный интервал из расписания.'
             if not complete:
                 raise RuntimeError('Модель не вернула текст ответа.')
             await send('assistant.text.final', request_id=request_id, text=complete)
