@@ -25,3 +25,4 @@ test('another tab restores history, form fields and tariff selection from a shar
  assert.equal(phone.value,'+7 999');assert.equal(address.value,'Примерная 4');assert.equal(house.option.value,'42');assert.equal(ctx.selectedTariffId,'7');assert.equal(ctx.history[0].content,'Нужен интернет');assert.equal(messages.length,1);
  ctx.applySession({history:[],timeline:[{id:'a',kind:'message',text:'Нужен интернет',user:true}]});assert.equal(messages.length,1);
 });
+

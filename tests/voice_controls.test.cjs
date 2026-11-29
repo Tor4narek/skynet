@@ -13,4 +13,3 @@ test('partial recognition updates a single temporary user bubble',()=>{
  c.showLiveTranscript('Привет');c.showLiveTranscript('Привет мир');assert.equal(nodes.length,1);assert.equal(nodes[0].textContent,'Привет мир');
 });
 
-

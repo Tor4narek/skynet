@@ -5,6 +5,7 @@ test('extracts a spoken code without accepting unrelated text',()=>{
  const c=vm.createContext({});vm.runInContext(source.slice(start,end),c);
  assert.equal(c.parseSmsCode('код один два три четыре пять шесть'),'123456');
  assert.equal(c.parseSmsCode('код 123 456'),'123456');
+ assert.equal(c.parseSmsCode('вот код из смс это один два, три четыре, пять шесть'),'123456');
  assert.equal(c.parseSmsCode('мой телефон 123456'),null);
  assert.equal(c.parseSmsCode('один два три'),null);
 });
@@ -15,3 +16,4 @@ test('card uses only a returned tariff and a safe official link',()=>{
  vm.runInContext(source.slice(a,b),c);c.renderTariffCard('999');assert.equal(messages.children.length,0);
  c.renderTariffCard('42');const card=messages.children[0];assert.equal(card.children.find(x=>x.tag==='h3').textContent,'Домашний');assert.equal(card.children.find(x=>x.tag==='a').href,'https://skynet.ru/internet/tarify/');
 });
+

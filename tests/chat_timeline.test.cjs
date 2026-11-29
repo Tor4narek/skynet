@@ -11,3 +11,4 @@ test('SMS code request is displayed as a separate timeline element',()=>{
  const start=source.indexOf('  function showSmsPrompt('),end=source.indexOf('  function prefillFromMessage(',start);assert.ok(start>=0);vm.runInContext(source.slice(start,end),c);
  const form={},after={};children.push(form);c.showSmsPrompt();children.push(after);assert.deepEqual(children,[form,prompt,block,after]);assert.equal(block.hidden,false);
 });
+

@@ -25,3 +25,4 @@ test('equivalent address and phone do not reset an already selected house',()=>{
  let events=0;fields['#order-address'].dispatchEvent=()=>events++;fields['#order-phone'].dispatchEvent=()=>events++;
  ctx.applyCapturedData({phone:0,address:0});assert.equal(events,0);
 });
+

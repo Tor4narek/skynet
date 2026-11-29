@@ -10,6 +10,7 @@
         "https://www.skynet.ru/*"
       ],
       "js": [
+        "order-workflow.js",
         "content.js",
         "ui.js"
       ],

@@ -22,6 +22,21 @@ def detect_router(text, router_context=False):
         return None
     if re.search(r'ноутбук|смартфон|телефон|принтер|laptop|printer', text, re.I) and not ROUTER_WORDS.search(text):
         return None
+    # Normalize the model identifier, keeping AC/AX marketing classes separate.
+    text = re.sub(r'тп[ -]линк|ти пи линк', 'TP-Link', text, flags=re.I)
+    spoken = re.search(r'(?:арчер|archer)\s+(а|a|эй|си|с|c|эй икс|ax)\s+([а-яё\d ]+)', text, re.I)
+    if spoken:
+        letter = {'а':'A', 'a':'A', 'эй':'A', 'си':'C', 'с':'C', 'c':'C', 'эй икс':'AX', 'ax':'AX'}[spoken[1].lower()]
+        tokens = spoken[2].lower().split()
+        values = []
+        for token in tokens:
+            if token.isdigit() and not values:
+                return ('tp-link.com', 'Archer ' + letter + token)
+            if token not in SPOKEN_NUMBERS:
+                break
+            values.append(SPOKEN_NUMBERS[token])
+        if values and len(values)<=2 and (len(values)==1 or values[0]>=20 and values[0]%10==0 and 0<values[1]<10):
+            return ('tp-link.com', 'Archer ' + letter + str(sum(values)))
     match = BRAND_RE.search(text)
     if not match:
         known = re.search(r'(?<![\w-])(Archer|Deco)\s+([A-Za-z]{0,5}\d[A-Za-z0-9-]{0,15})(?![\w-])', text, re.I)
@@ -57,11 +72,11 @@ def resolve_router_request(text, history, router_context=False):
             named = detect_router(utterance, router_context=True)
             if named:
                 return named
-    if not is_question or not re.search(r'назовите|уточните|подтверд|точно|верно|как на наклейке|\?', previous, re.I):
+    if not is_question or not re.search(r'назовите|уточните|подтверд|точно|верно|провер|поиск|как на наклейке|\?', previous, re.I):
         return None
     if re.search(r'не\s+(?:точно|верно|мой|та|так|правильно|оставляем|надо|ищи|проверяй)|неверно|неправильно|не\s+эта|(?:^|[,! ]+)нет(?:$|[,! ]+)', text, re.I):
         return None
-    if not re.search(r'подтверждаю|это точно|точно как на наклейке|(?:^|[,! ]+)да(?:$|[,! ]+)|верно|вс[её] правильно|оставляем|оставить его|проверь|проверить|найди|поищи|ищи', text, re.I):
+    if not re.search(r'подтверждаю|это точно|точно как на наклейке|(?:^|[,! ]+)да(?:$|[,! ]+)|давай|верно|вс[её] правильно|оставляем|оставить его|проверь|проверить|найди|поищи|ищи', text, re.I):
         return None
     matches = list(BRAND_RE.finditer(previous))
     if len(matches) != 1:
@@ -113,14 +128,14 @@ BRAND_ALIASES = {'асус': ('asus.com', 'ASUS'), 'asus': ('asus.com', 'ASUS'),
                  'кинетик': ('keenetic.com', 'Keenetic'), 'keenetic': ('keenetic.com', 'Keenetic'),
                  'тенда': ('tendacn.com', 'Tenda'), 'tenda': ('tendacn.com', 'Tenda'),
                  'куди': ('cudy.com', 'Cudy'), 'cudy': ('cudy.com', 'Cudy')}
-SPOKEN_LETTERS = {'эй':'A','би':'B','си':'C','ди':'D','и':'E','эф':'F','джи':'G',
+SPOKEN_LETTERS = {'а':'A','ц':'C','эй':'A','би':'B','си':'C','ди':'D','и':'E','эф':'F','джи':'G',
                   'эйч':'H','ай':'I','джей':'J','кей':'K','эл':'L','эм':'M','эн':'N',
                   'оу':'O','пи':'P','кью':'Q','ар':'R','эр':'R','эс':'S','ти':'T',
                   'ю':'U','ви':'V','дабл':'W','икс':'X','вай':'Y','зет':'Z'}
 SPOKEN_NUMBERS = {'ноль':0,'один':1,'одна':1,'два':2,'две':2,'три':3,'четыре':4,
                   'пять':5,'шесть':6,'семь':7,'восемь':8,'девять':9,'десять':10,
                   'двадцать':20,'тридцать':30,'сорок':40,'пятьдесят':50,
-                  'шестьдесят':60,'семьдесят':70,'восемьдесят':80,'девяносто':90}
+                  'шестьдесят':60,'семьдесят':70,'восемьдесят':80,'девяносто':90,'триста':300,'тысяча':1000}
 
 
 def detect_fuzzy_router(text, history):
@@ -234,13 +249,13 @@ def verified_router_facts(sources):
         snippet = source.get('snippet', '')
         if not isinstance(snippet, str):
             continue
-        wan = re.search(r'\b(?:one|1)\s+gigabit\s+wan\s+ports?\b', snippet, re.I)
-        lan = re.search(r'\b(four|4)\s+gigabit\s+lan\s+ports?\b', snippet, re.I)
+        wan = re.search(r'\b(?:one|1)\s+gigabit\s+wan\s+ports?\b|\bWAN\s*[:—-]?\s*(?:10/100/1000\s*(?:Mbps|Мбит/с)|1\s*(?:Gbps|Гбит/с))', snippet, re.I)
+        lan = re.search(r'\b(four|4)\s+gigabit\s+lan\s+ports?\b|\bLAN\s*[:—-]?\s*(?:10/100/1000\s*(?:Mbps|Мбит/с)|1\s*(?:Gbps|Гбит/с))', snippet, re.I)
         if not (wan and lan):
             continue
         title = str(source.get('title', ''))
         revision = re.search(r'\(([A-Z]{2})\)\s*(\d+(?:\.\d+)*)', title)
-        return {'wan_mbps': 1000, 'lan_mbps': 1000, 'lan_count': 4,
+        return {'wan_mbps': 1000, 'lan_mbps': 1000, 'lan_count': 4 if lan.group(1) else None,
                 'revision': f'{revision.group(1)} {revision.group(2)}' if revision else '',
                 'url': source.get('url', '')}
     return None
@@ -249,8 +264,8 @@ def verified_router_facts(sources):
 def router_facts_message(model, facts, selected_tariff):
     revision = facts.get('revision')
     source_label = f'для версии {revision}' if revision else 'по странице производителя'
-    text = f'Нашёл характеристики {model} {source_label}: WAN — 1 Гбит/с, четыре LAN-порта — по 1 Гбит/с.'
-    speed = selected_tariff.get('speed_mbits') if isinstance(selected_tariff, dict) else None
+    text = f'Нашёл характеристики {model} {source_label}: WAN — 1 Гбит/с, LAN — 1 Гбит/с.'
+    speed = (selected_tariff.get('speed_mbits') or selected_tariff.get('speed_mbps')) if isinstance(selected_tariff, dict) else None
     try:
         speed = float(speed)
     except (TypeError, ValueError):
@@ -262,3 +277,4 @@ def router_facts_message(model, facts, selected_tariff):
     else:
         text += ' Для сравнения выберите тариф.'
     return text + ' Сверьте аппаратную ревизию на наклейке; скорость по Wi-Fi зависит от условий.'
+
